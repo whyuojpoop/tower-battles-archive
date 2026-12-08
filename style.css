@@ -1728,6 +1728,21 @@ details.matches-details summary, details.results-details summary, details.entrie
 }
 .rank-badge:hover .rank-crest { filter: brightness(1.15); }
 .rank-badge:focus-visible { outline: 2px solid var(--accent); }
+[data-rank-number] { position: relative; }
+[data-rank-number]::after {
+  content: attr(data-rank-number);
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0.08em 0.27em;
+  border: 1px solid #ea7981;
+  border-radius: 0.35em;
+  background: #291114;
+  color: #fff;
+  font: bold 12px/1.15 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.rank-preview-art[data-rank-number]::after { font-size: clamp(19px, 5vw, 34px); }
 .rank-preview {
   width: min(92vw, 510px);
   max-height: 90vh;
@@ -1748,12 +1763,14 @@ details.matches-details summary, details.results-details summary, details.entrie
 }
 .rank-preview-header h2 { margin: 0; font-size: 15px; }
 .rank-preview-header button { flex: none; font-size: 18px; line-height: 1; }
+.rank-preview-art {
+  width: min(100%, 420px, 70vh);
+  margin: 0 auto;
+}
 .rank-preview img {
   display: block;
-  width: min(100%, 420px);
+  width: 100%;
   height: auto;
-  max-height: 70vh;
-  margin: 0 auto;
   object-fit: contain;
 }
 .rank-elo {

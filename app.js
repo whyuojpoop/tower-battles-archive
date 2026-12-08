@@ -852,11 +852,13 @@
     {key:'void', name:'Void Sovereign', color:'#ae69ef'},
   ];
   const VOID_TIER = RANK_TIERS.length - 1;
+  const NECROLORD_TIER = VOID_TIER - 1;
+  const VOID_PLACES = 15;
   const RATING_COLUMNS = ['rating', 'peakrating', 'rankheld'];
   const rankHistoryCache = new WeakMap();
 
   function rankSizes(count) {
-    const voidCount = Math.min(count, 20);
+    const voidCount = Math.min(count, VOID_PLACES);
     const necrolord = Math.min(count - voidCount, Math.round(count * 0.02));
     const phantom = Math.min(count - voidCount - necrolord, Math.round(count * 0.075));
     const recruit = Math.min(count - voidCount - necrolord - phantom, Math.round(count * 0.70));
@@ -869,8 +871,8 @@
     for (let tier = VOID_TIER; tier >= 0; tier--) {
       cutoff += sizes[tier];
       if (place <= cutoff) {
-        // Only Void uses an exact numbered rank. Other ranks follow the tier.
-        return {tier, place, strength:tier * 100 + (tier === VOID_TIER ? 21 - place : 0)};
+        // Only Void measures time held at an exact place.
+        return {tier, place, strength:tier + (tier === VOID_TIER ? (VOID_PLACES - place) / VOID_PLACES : 0)};
       }
     }
     return null;
@@ -898,11 +900,13 @@
         const series = byPlayer.get(item.uid);
         const previous = series.at(-1);
         const best = !previous || rank.strength > previous.peak.strength;
+        const betterNecrolordPlace = !best && rank.tier === NECROLORD_TIER &&
+          previous.peak.tier === NECROLORD_TIER && rank.place < previous.peak.place;
         const held = previous && previous.rank.strength === previous.peak.strength ? gap : 0;
         const numberOne = previous?.rank.place === 1 ? gap : 0;
         series.push({
           rank,
-          peak:best ? rank : previous.peak,
+          peak:best || betterNecrolordPlace ? rank : previous.peak,
           peakHeld:best ? 0 : previous.peakHeld + held,
           totalOne:(previous?.totalOne ?? 0) + numberOne,
           wasOne:rank.place === 1 || previous?.wasOne,
@@ -926,14 +930,16 @@
   function rankBadgeHtml(rank, extraClass = '', context = '') {
     if (!rank) return '';
     const tier = RANK_TIERS[rank.tier];
-    const place = rank.tier === VOID_TIER && rank.place;
-    const podium = place ? ['', ' gold', ' silver', ' bronze'][place] || '' : '';
+    const place = rank.tier >= NECROLORD_TIER && rank.place;
+    const isVoid = rank.tier === VOID_TIER;
+    const podium = isVoid && place ? ['', ' gold', ' silver', ' bronze'][place] || '' : '';
     const name = tier.name + (place ? ' #' + place : '');
-    const filename = tier.key + (place ? '-' + place : '') + '.png';
+    const filename = tier.key + (isVoid && place ? '-' + place : '') + '.png';
     const version = rank.tier === VOID_TIER && place >= 1 && place <= 3 ? '?v=2' : '';
     const src = SITE_ROOT + 'assets/ranks/' + filename + version;
     const label = (context ? context + ' · ' : '') + name;
-    return '<a class="rank-badge ' + extraClass + '" href="' + src + '" aria-haspopup="dialog" data-rank-preview="' +
+    const number = rank.tier === NECROLORD_TIER && place ? ' data-rank-number="#' + place + '"' : '';
+    return '<a class="rank-badge ' + extraClass + '"' + number + ' href="' + src + '" aria-haspopup="dialog" data-rank-preview="' +
       esc(label) + '" aria-label="Enlarge ' + esc(label) + '" title="' + esc(label) + '"><img class="rank-crest ' + tier.key + podium +
       '" src="' + src + '" width="256" height="256" alt="" loading="lazy" decoding="async"></a>';
   }
@@ -951,7 +957,7 @@
       rankPreviewDialog.innerHTML = '<div class="rank-preview-content">' +
         '<div class="rank-preview-header"><h2 id="rank-preview-title"></h2>' +
         '<button type="button" class="btn" aria-label="Close badge preview" autofocus>×</button></div>' +
-        '<img alt=""></div>';
+        '<div class="rank-preview-art"><img alt=""></div></div>';
       rankPreviewDialog.querySelector('button').onclick = () => rankPreviewDialog.close();
       rankPreviewDialog.addEventListener('click', event => {
         if (event.target === rankPreviewDialog) rankPreviewDialog.close();
@@ -960,6 +966,9 @@
     }
     const label = link.dataset.rankPreview;
     const image = rankPreviewDialog.querySelector('img');
+    const art = image.parentElement;
+    if (link.dataset.rankNumber) art.dataset.rankNumber = link.dataset.rankNumber;
+    else art.removeAttribute('data-rank-number');
     rankPreviewDialog.querySelector('h2').textContent = label;
     image.alt = label;
     image.src = link.href;
@@ -1054,6 +1063,7 @@
           return '<article class="card rank-tier-card" style="--rank-color:' + tier.color + '">' +
             rankBadgeHtml({tier:index}, 'rank-badge-large') + '<h3>' + tier.name + '</h3>' +
             '<strong class="rank-tier-elo">' + elo + (count ? ' Elo' : '') + '</strong>' +
+            (count && index >= NECROLORD_TIER ? '<span>Places #' + (end - count + 1) + '–#' + end + '</span>' : '') +
             '<span>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</span>' +
             '<span>' + num(count) + ' players · ' + formatPct(count / standings.length) + '</span>' +
             '</article>';
@@ -1068,7 +1078,8 @@
           '<div class="rank-tier-grid rank-podium-grid" aria-label="Gold, silver and bronze for the top three">' +
           podium + '</div>' +
           '<section class="card section rank-distribution"><h2>Elo distribution</h2>' + rankDistributionLine(standings) +
-          '<p class="mut small">The top 20 are Void Sovereign. Recruit targets 70%, Phantom 7.5%, and Necrolord 2%. Warlord fills the remaining places. ' +
+          '<p class="mut small">Void Sovereign covers the top ' + VOID_PLACES + ' places. Necrolord starts at #' +
+          (VOID_PLACES + 1) + ' and covers about 2% of the ladder. Recruit targets 70%, Phantom 7.5%, and Warlord fills the remaining places. ' +
           'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap.</p></section>' +
           '<section class="card section"><div class="section-head"><h2>Most time at #1</h2></div>' +
           '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Total time at #1</th></tr></thead><tbody>' +
