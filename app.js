@@ -1234,7 +1234,7 @@
         .map(track => bestLiveRow(track,t,i+1)).sort((a,b)=>bestOrder(a,b,byCurrent));
     }
     const pad = Math.max(15, (high-low)/12);
-    return {series, intervals, leadersAt, low:Math.floor((low-pad)/10)*10, high:Math.ceil((high+pad)/10)*10};
+    return {series, leadersAt, low:Math.floor((low-pad)/10)*10, high:Math.ceil((high+pad)/10)*10};
   }
 
   // Leave the end of each interval for the model adjustment at the next snapshot.
@@ -1253,25 +1253,50 @@
       : PLAYBACK_MATCH_PORTION + (phase - 1) * (1 - PLAYBACK_MATCH_PORTION);
   }
 
-  function playbackTraces(history, days) {
-    const byPlayer = new Map();
-    history.intervals.forEach((tracks, index) => {
-      const start = days[index], duration = days[index + 1] - start;
-      for (const track of tracks) {
-        const uid = track.result.uid;
-        if (!byPlayer.has(uid)) byPlayer.set(uid, []);
-        const segments = byPlayer.get(uid);
-        for (const [first, last] of track.spans) {
-          const points = [bestTrackPoint(track, first),
-            ...track.points.filter(point => point.t > first && point.t < last),
-            bestTrackPoint(track, last)].map(point => ({
-            day: start + duration * playbackFraction(point.t), rating: point.current,
-          }));
-          segments.push(points);
+  function playbackTrace(uid, data, days, matches) {
+    // Rank controls which players appear. Build each visible player's trail
+    // from their rating history, including dates outside the cutoff.
+    const row = data.rows.get(uid), peaks = data.peaks.get(uid);
+    const points = [];
+    let previous = null;
+    for (let offset = 2; offset < row.length; offset++) {
+      const index = row[1] + offset - 2;
+      const day = days[index], games = matches[index].get(uid) || [];
+      const result = {current:row[offset], peak:peaks[offset]};
+      if (previous || (index > 0 && games.length)) {
+        const start = days[index - 1];
+        const track = bestTrack(previous, result, games, index);
+        for (const point of track.points) {
+          const time = point.t === 2 ? day : start + (day - start) * playbackFraction(point.t);
+          if (points.at(-1)?.day === time) points.pop();
+          points.push({day:time, rating:point.current});
         }
+      } else {
+        points.push({day, rating:result.current});
       }
-    });
-    return byPlayer;
+      previous = result;
+    }
+    return points;
+  }
+
+  function playbackWindow(points, from, to) {
+    function at(day, a, b) {
+      return {day, rating:a.rating + (day - a.day) / (b.day - a.day) * (b.rating - a.rating)};
+    }
+    const first = points.findIndex(point => point.day >= from);
+    if (first < 0 || (!first && points[0].day > to)) return [];
+    const visible = [];
+    if (first > 0 && points[first].day > from) visible.push(at(from, points[first - 1], points[first]));
+    for (let i = first; i < points.length; i++) {
+      const point = points[i];
+      if (point.day > to) {
+        visible.push(at(to, points[i - 1], point));
+        break;
+      }
+      visible.push(point);
+      if (point.day === to) break;
+    }
+    return visible;
   }
 
   function playbackLabels(rows, toY, upper, lower, gap) {
@@ -1291,7 +1316,7 @@
   }
 
   function mountEloPlayback(panel, button, options) {
-    const {days: snapshotDays, start, dayMs, solo, onInspect} = options;
+    const {days: snapshotDays, start, dayMs, data, matches, onInspect} = options;
     // A small offset keeps separate snapshots on the same day ordered.
     const days = [];
     for (const day of snapshotDays) days.push(Math.max(day, (days.at(-1) ?? -1) + 0.001));
@@ -1315,8 +1340,8 @@
     const tickFormat = new Intl.DateTimeFormat('en-US', {month:'short', year:'2-digit', timeZone:'UTC'});
     const detailFormat = new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric', timeZone:'UTC'});
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const chips = new Map();
-    let history, traces, camera, frame = 0, lastFrame = 0;
+    const chips = new Map(), traces = new Map();
+    let history, camera, frame = 0, lastFrame = 0;
     let rangeStart = 0, rangeEnd = fullDuration, elapsed = 0, cursor = 0, playing = false;
     let width = 0, height = 0, colors;
 
@@ -1357,27 +1382,6 @@
       draw(0);
     }
 
-    function traceLine(uid, x, y, leftDay) {
-      const segments = traces.get(uid) || [];
-      pen.beginPath();
-      for (let j = segments.length - 1; j >= 0; j--) {
-        const points = segments[j];
-        if (points[0].day > cursor) continue;
-        if (points.at(-1).day < leftDay) break;
-        pen.moveTo(x(points[0].day), y(points[0].rating));
-        for (let i = 1; i < points.length; i++) {
-          const a = points[i - 1], b = points[i];
-          if (b.day > cursor) {
-            const fraction = (cursor - a.day) / (b.day - a.day);
-            pen.lineTo(x(cursor), y(a.rating + fraction * (b.rating - a.rating)));
-            break;
-          }
-          pen.lineTo(x(b.day), y(b.rating));
-        }
-      }
-      pen.stroke();
-    }
-
     function draw(delta) {
       if (panel.hidden || !history || !pen || !width || !height) return;
       cursor = interpolateAt(elapsed, timeline, days);
@@ -1387,25 +1391,39 @@
       const top = 24, bottom = height - 34, gap = narrow ? 25 : 29;
       const capacity = Math.floor((bottom - top - 20) / gap) + 1;
       const named = leaders.slice(0, capacity);
-      const tracesToDraw = leaders.slice(0, capacity * 3);
-      const minimum = Math.min(...named.map(row => row.current));
-      const maximum = Math.max(...named.map(row => row.current));
-      const midpoint = named.length ? (minimum + maximum) / 2 : (history.low + history.high) / 2;
-      const radius = named.length ? Math.max(40, (maximum - minimum) * 0.65 + 10) : (history.high - history.low) / 2;
       const recent = days[Math.max(0, index - 8)];
       const upcoming = days[Math.min(days.length - 1, index + 3)];
       const lowerSpan = Math.min(Math.max(7, lastDay), narrow ? 75 : 120);
       const upperSpan = Math.min(Math.max(7, lastDay), narrow ? 500 : 700);
-      const span = Math.min(upperSpan, Math.max(lowerSpan, (upcoming - recent) * 0.85));
+      const targetSpan = Math.min(upperSpan, Math.max(lowerSpan, (upcoming - recent) * 0.85));
+      const ease = camera && delta ? 1 - Math.exp(-delta / 260) : 1;
+      const span = camera ? camera.span + (targetSpan - camera.span) * ease : targetSpan;
+      const leftDay = cursor - span;
+      let minimum = Infinity, maximum = -Infinity;
+      const trails = leaders.slice(0, capacity * 3).map(row => {
+        if (!traces.has(row.uid)) traces.set(row.uid, playbackTrace(row.uid, data, days, matches));
+        const points = playbackWindow(traces.get(row.uid), leftDay, cursor);
+        minimum = Math.min(minimum, row.current);
+        maximum = Math.max(maximum, row.current);
+        for (const {rating} of points) {
+          minimum = Math.min(minimum, rating);
+          maximum = Math.max(maximum, rating);
+        }
+        return {row, points};
+      });
+      if (!trails.length) {
+        minimum = history.low;
+        maximum = history.high;
+      }
+      const midpoint = (minimum + maximum) / 2;
+      const radius = Math.max(40, (maximum - minimum) * 0.57 + 8);
       const next = {low:midpoint - radius, high:midpoint + radius, span};
       if (!camera || !delta) camera = next;
       else {
-        const ease = 1 - Math.exp(-delta / 260);
         camera.low = Math.min(camera.low + (next.low - camera.low) * ease, minimum - 8);
         camera.high = Math.max(camera.high + (next.high - camera.high) * ease, maximum + 8);
-        camera.span += (next.span - camera.span) * ease;
+        camera.span = span;
       }
-      const leftDay = cursor - camera.span;
       const x = day => right + (day - cursor) / camera.span * (right - left);
       const y = value => bottom - (value - camera.low) / (camera.high - camera.low) * (bottom - top);
       const date = dateFormat.format(start + cursor * dayMs);
@@ -1461,12 +1479,16 @@
       pen.clip();
       pen.lineCap = 'round';
       pen.lineJoin = 'round';
-      for (let rank = tracesToDraw.length - 1; rank >= 0; rank--) {
-        const row = tracesToDraw[rank];
+      for (let rank = trails.length - 1; rank >= 0; rank--) {
+        const {row, points} = trails[rank];
+        if (points.length < 2) continue;
         pen.strokeStyle = history.series.get(row.uid).color;
         pen.globalAlpha = rank < capacity ? 0.95 : 0.22;
         pen.lineWidth = rank < capacity ? 2 : 1;
-        traceLine(row.uid, x, y, leftDay);
+        pen.beginPath();
+        pen.moveTo(x(points[0].day), y(points[0].rating));
+        for (let i = 1; i < points.length; i++) pen.lineTo(x(points[i].day), y(points[i].rating));
+        pen.stroke();
       }
       pen.restore();
 
@@ -1492,7 +1514,7 @@
         if (!chips.has(row.uid)) {
           const element = document.createElement('div');
           element.className = 'elo-playback-player';
-          element.innerHTML = playerWithAvatar(row.uid, solo ? '?format=1v1' : '?format=all') + '<strong></strong>';
+          element.innerHTML = playerWithAvatar(row.uid, data.solo ? '?format=1v1' : '?format=all') + '<strong></strong>';
           labels.appendChild(element);
           wireAvatars(element);
           chips.set(row.uid, {element, rating:element.querySelector('strong')});
@@ -1562,7 +1584,6 @@
       },
       data(value) {
         history = value;
-        traces = playbackTraces(value, days);
         draw(0);
       },
       show(day, autoplay) {
@@ -1771,7 +1792,7 @@
         const playbackButton = get('playback-button'), playbackPanel = get('playback-panel');
         function openPlayback(day, autoplay) {
           playback = mountEloPlayback(playbackPanel, playbackButton, {
-            days, start, dayMs, solo,
+            days, start, dayMs, data, matches,
             onInspect: (i, t) => {
               select(i, true, Math.min(t, 0.999999));
               get('date').scrollIntoView({block:'nearest'});
