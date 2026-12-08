@@ -1654,10 +1654,37 @@ details.matches-details summary, details.results-details summary, details.entrie
 }
 .rating-year-details .tbl-wrap { margin-top: 10px; }
 
+.archive-change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+.archive-change-head h2 { margin: 0; }
+.archive-change-head time { color: var(--muted); font-size: 13px; }
+.archive-change-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.archive-change-results > div {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.archive-change p { margin: 0 0 8px; }
+.archive-change-results p:last-child { margin: 0; }
+.archive-change .section-links { margin-top: 12px; }
+
 @media (max-width: 640px) {
   main { padding: 16px 12px 48px; }
   h1 { font-size: 22px; }
   .site-header .bar { padding: 8px 12px; gap: 8px; }
+  .site-nav { flex-wrap: wrap; }
+  .archive-change-results { grid-template-columns: 1fr; gap: 8px; }
   .searchbox { flex: 1 1 100%; order: 10; margin-left: 0; }
   .rr-match-grid { grid-template-columns: 1fr; }
   .rr-schedule { padding: 12px; }

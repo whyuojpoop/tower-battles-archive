@@ -3353,6 +3353,81 @@
     });
   }
 
+  /* ---------- archive changes ---------- */
+
+  const ORIGINAL_ARCHIVE = 'https://kan18.github.io/tbstuff/tournaments/';
+  const ORIGINAL_DATA = 'https://github.com/Kan18/tbstuff/blob/41cecc68273dcb8311913d6759445b5be96401fc/tournaments/data.js';
+  const ARCHIVE_CHANGES = [
+    {
+      slug: '2026-12-05-half-measures-1v1-session-b-huntsman',
+      original: ['The winning entry was listed as Whyuojaltaccount/whyuoj2 and linked to ghutzy’s player record.'],
+      edited: ['The same entry, match results, and title are credited to whyuoj.'],
+      reason: 'The site owner requested that the winning entry in the linked Huntsman bracket be credited to whyuoj.',
+    },
+    {
+      slug: '2026-06-06-drafting-wars-2v2-session-b',
+      original: ['The result note withheld the title. The recorded final shows ghutzy and eccopaw defeating Newie and Vova1334 1–0.'],
+      edited: ['The title goes to ghutzy and eccopaw. The recorded matches and final score stay the same.'],
+      reason: 'The site owner requested that the recorded final decide the title on this site. Kan18’s original bracket documents the tournament ruling.',
+    },
+    {
+      slug: '2024-03-30-rng-fest-1v1-session-b',
+      original: ['The entry was credited to Deathsized08/Cia.', 'The semifinal against oryx654 and the final slot against Wither_Starr had no recorded winner.'],
+      edited: ['The Cia entry is credited to whyuoj.', 'Match 51 is a semifinal win by forfeit over oryx654. Match 53 lists whyuoj and Wither_Starr as the finalists and counts as a no contest. The original tournament award to TastyAstral and Wither_Starr stays in place.'],
+      reason: 'whyuoj reported playing as Cia, advancing when oryx654 forfeited, and being disqualified in the final. The no contest adds no win or loss.',
+    },
+    {
+      slug: '2024-03-30-rng-fest-1v1-session-a',
+      original: ['The entry was credited to Sernik. Sernik won the quarterfinal and lost the semifinal to Keybird 0–1.'],
+      edited: ['The Sernik entry and quarterfinal win are credited to whyuoj. Match 29, the semifinal against Keybird, counts as a no contest. Keybird still advances to the final.'],
+      reason: 'whyuoj reported playing as Sernik and clarified that the disqualification applied to the semifinal after a quarterfinal win.',
+    },
+    {
+      slug: '2024-03-09-pairs-2v2-session-b',
+      original: ['Sernik and Ali received the title by an admin decision after the final was canceled.'],
+      edited: ['The same entry and title are credited to whyuoj and Ali. The match results and admin decision are carried over.'],
+      reason: 'whyuoj reported playing under the Sernik entry with Ali. The edit reassigns the entry to whyuoj.',
+    },
+    {
+      slug: '2024-01-06-champions-tournament-1v1-session-a',
+      original: ['FloppyF1sh defeated TastyAstral 2–1 in Round 2, Match 3, and received the tournament title.'],
+      edited: ['The match is recorded as a TastyAstral win. The game score is unknown. TastyAstral, FloppyF1sh, and aimless each finish 2–1, and FloppyF1sh remains the listed champion.'],
+      reason: 'The site owner reported that TastyAstral won the match. The score and tournament tiebreak were unconfirmed.',
+    },
+    {
+      slug: '2022-12-17-hunters-and-gatherers-2v2-session-b',
+      original: ['Sammy and DanielGFX were eliminated by R_man711 and FL1PMODES in the semifinal. pyki and toasting_poptart beat R_man711 and FL1PMODES in the final.'],
+      edited: ['The Sammy entry is credited to whyuoj. In matches 22 and 23, whyuoj and DanielGFX win the semifinal, then beat pyki and toasting_poptart for the title. Both revised scores are unknown.'],
+      reason: 'whyuoj reported playing under the Sammy entry and winning the final before the bracket was revised after the alternate account was identified.',
+    },
+  ];
+
+  function viewChanges() {
+    const paragraphs = entries => entries.map(entry => '<p>' + esc(entry) + '</p>').join('');
+    const cards = ARCHIVE_CHANGES.map(({slug, original, edited, reason}) => {
+      const tournament = TBC.bySlug.get(slug);
+      const originalHref = ORIGINAL_ARCHIVE + 't/' + encodeURIComponent(slug) + '/';
+      return '<article class="card archive-change">' +
+        '<header class="archive-change-head"><h2>' + esc(tournament.title) + '</h2>' +
+        '<time datetime="' + esc(tournament.date) + '">' + esc(fmtDate(tournament.date)) + '</time></header>' +
+        '<div class="archive-change-results">' +
+        '<div><h3>Kan18 archive</h3>' + paragraphs(original) + '</div>' +
+        '<div><h3>This site</h3>' + paragraphs(edited) + '</div></div>' +
+        '<h3>Reason for the edit</h3>' + paragraphs([reason]) +
+        '<div class="section-links"><a href="' + tournamentHref(tournament) + '">This site’s bracket</a>' +
+        '<a href="' + originalHref + '">Kan18’s bracket ↗</a></div></article>';
+    }).join('');
+
+    render('changes', 'Archive Changes',
+      '<h1>Archive changes</h1><p class="lede">This copy differs from Kan18’s published tournament data in ' +
+      num(ARCHIVE_CHANGES.length) + ' brackets. The entries below show what changed and record the reason given for each local edit. ' +
+      '<a href="' + ORIGINAL_DATA + '">View the source data on GitHub ↗</a></p>' +
+      cards +
+      '<section class="card"><h2>How ratings use these edits</h2>' +
+      '<p>Overall Elo and match win probabilities are estimates reconstructed from the original exports and the 2022–2024 edits. ' +
+      'Those two precomputed exports were generated before the two 2026 edits. The 1v1 leaderboard is calculated directly from the bracket data and uses the updated Half Measures entry.</p></section>');
+  }
+
   /* ---------- 404 ---------- */
 
   function viewNotFound() {
@@ -3550,6 +3625,10 @@
     if (seg[0] === 'videos') {
       replaceLegacyHash(legacyHash, SITE_ROOT + 'videos/');
       return viewVideos();
+    }
+    if (seg[0] === 'changes') {
+      replaceLegacyHash(legacyHash, SITE_ROOT + 'changes/');
+      return viewChanges();
     }
     return viewNotFound();
   }
