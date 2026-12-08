@@ -4051,12 +4051,6 @@
   const ORIGINAL_DATA = 'https://github.com/Kan18/tbstuff/blob/41cecc68273dcb8311913d6759445b5be96401fc/tournaments/data.js';
   const ARCHIVE_CHANGES = [
     {
-      slug: '2026-12-05-half-measures-1v1-session-b-huntsman',
-      original: ['The winning entry was listed as Whyuojaltaccount/whyuoj2 and linked to ghutzy’s player record.'],
-      edited: ['The same entry, match results, and title are credited to whyuoj.'],
-      reason: 'The site owner requested that the winning entry in the linked Huntsman bracket be credited to whyuoj.',
-    },
-    {
       slug: '2026-06-06-drafting-wars-2v2-session-b',
       original: ['The result note withheld the title. The recorded final shows ghutzy and eccopaw defeating Newie and Vova1334 1–0.'],
       edited: ['The title goes to ghutzy and eccopaw. The recorded matches and final score stay the same.'],
@@ -4121,7 +4115,7 @@
       cards +
       '<section class="card"><h2>How ratings use these edits</h2>' +
       '<p>Overall Elo and match win probabilities are estimates reconstructed from the original exports and the 2022–2024 edits. ' +
-      'Those two precomputed exports were generated before the two 2026 edits. The 1v1 leaderboard is calculated directly from the bracket data and uses the updated Half Measures entry.</p></section>');
+      'The precomputed exports predate the Drafting Wars title correction. The 1v1 leaderboard is calculated directly from the bracket data.</p></section>');
   }
 
   /* ---------- 404 ---------- */

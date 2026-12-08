@@ -26964,7 +26964,7 @@ window.TBC_DATA = {
         [3,"Yusuke_Super/Yusuke",[1135277121],[["Yusuke_Super/Yusuke",1135277121]]],
         [4,"Kalolg/Snowballer",[284471677],[["Kalolg/Snowballer",284471677]]],
         [5,"Newcomer20062007/Newie",[1432885308],[["Newcomer20062007/Newie",1432885308]]],
-        [6,"whyuoj",[706083417],[["whyuoj",706083417]]],
+        [6,"Whyuojaltaccount/whyuoj2",[131794481],[["Whyuojaltaccount/whyuoj2",131794481]]],
         [7,"shokakocrak/PenaldoFan07",[619738590],[["shokakocrak/PenaldoFan07",619738590]]],
         [8,"superman1456xxx",[643950665],[["superman1456xxx",643950665]]],
         [9,"footballtrio42/fatball",[1021545489],[["footballtrio42/fatball",1021545489]]],
