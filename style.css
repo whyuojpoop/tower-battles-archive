@@ -114,6 +114,11 @@ h3 { font-size: 15px; margin: 0 0 8px; }
 .site-nav a.active { background: var(--accent-wash); color: var(--accent-ink); }
 
 .searchbox { position: relative; margin-left: auto; min-width: 150px; flex: 0 1 255px; }
+@media (min-width: 1120px) {
+  .site-header .bar { gap: 12px; }
+  .site-nav a { padding-inline: 9px; }
+  .site-header .searchbox { flex-basis: 190px; }
+}
 .searchbox input {
   width: 100%;
   padding: 7px 12px;
@@ -1708,46 +1713,21 @@ details.matches-details summary, details.results-details summary, details.entrie
 
 /* ---------- rankings & methodology ---------- */
 .rank-badge {
-  position: relative;
   display: inline-grid;
   vertical-align: middle;
   place-items: center;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
 }
 .rank-crest {
   width: 100%;
   height: 100%;
-  background: url("assets/rank-atlas.png") no-repeat;
-  background-size: 300% 200%;
+  object-fit: contain;
 }
-.rank-crest.recruit { background-position: 0 0; }
-.rank-crest.warlord { background-position: 50% 0; }
-.rank-crest.phantom { background-position: 100% 0; }
-.rank-crest.necrolord { background-position: 0 100%; }
-.rank-crest.void { background-position: 50% 100%; }
-.rank-crest.gold { filter: grayscale(1) sepia(1) saturate(4); }
-.rank-crest.silver { filter: grayscale(1) brightness(1.24); }
-.rank-crest.bronze { filter: grayscale(1) sepia(1) saturate(2.8) brightness(0.94); }
-.rank-place {
-  position: absolute;
-  right: -3px;
-  bottom: -1px;
-  padding: 1px 3px;
-  min-width: 13px;
-  border: 1px solid #a680ce;
-  border-radius: 4px;
-  background: #2a1641;
-  color: #f6edff;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1.1;
-  text-align: center;
-}
-.rank-place.gold { background: #f4cb65; color: #362400; border-color: #f9db90; }
-.rank-place.silver { background: #d3dce4; color: #24303c; border-color: #f2f6fa; }
-.rank-place.bronze { background: #b87853; color: #1f1009; border-color: #e3aa86; }
+.rank-badge:hover .rank-crest { filter: brightness(1.15); }
+.rank-badge:focus-visible { outline: 2px solid var(--accent); }
 .rank-elo {
   display: inline-flex;
   align-items: center;
@@ -1781,11 +1761,11 @@ details.matches-details summary, details.results-details summary, details.entrie
   text-align: center;
   border-top: 3px solid var(--rank-color);
 }
-.rank-badge-large { width: 92px; height: 92px; }
+.rank-badge-large { width: 112px; height: 112px; }
 .rank-tier-card h3 { margin: 2px 0 4px; }
 .rank-tier-card > span:not(.rank-badge) { color: var(--ink-2); font-size: 12px; }
 .rank-tier-elo { font-size: 16px; font-variant-numeric: tabular-nums; }
-.rank-histogram {
+.rank-distribution-chart {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   grid-template-rows: 200px auto;
@@ -1796,20 +1776,22 @@ details.matches-details summary, details.results-details summary, details.entrie
 }
 .rank-y-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
 .rank-x-axis { grid-column: 2; display: flex; justify-content: space-between; }
-.rank-histogram-bars {
-  display: flex;
-  gap: clamp(1px, 0.35vw, 5px);
-  border-bottom: 1px solid var(--hairline);
-  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--hairline) calc(25% - 1px) 25%);
+.rank-distribution-plot { display: block; width: 100%; height: 100%; }
+.rank-distribution-grid { stroke: var(--hairline); }
+.rank-distribution-plot polyline {
+  fill: none;
+  stroke: var(--accent-ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
-.rank-histogram-bin {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column-reverse;
-}
-.rank-histogram-bin span { flex: none; width: 100%; background: var(--rank-color); }
+.rank-distribution-plot circle { fill: var(--accent-ink); }
 .rank-distribution .small { margin: 12px 0 0; }
+.rank-podium { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+.player-name-row, .player-header-ranks { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.player-name-row { column-gap: 12px; }
+.player-header-ranks[hidden] { display: none; }
+.rank-badge-profile { width: clamp(50px, 8vw, 70px); height: clamp(50px, 8vw, 70px); }
 .player-rank-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 12px 0 0; }
 .player-rank-stats dt { font-size: 12px; color: var(--ink-2); }
 .player-rank-stats dd { display: flex; align-items: center; margin: 3px 0 0; min-height: 30px; }

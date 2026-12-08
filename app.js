@@ -637,7 +637,8 @@
     window.scrollTo(0, 0);
     $view.innerHTML = html;
     if (['home', 'players', 'compare'].includes(key) && !$view.querySelector('.local-rating-note')) {
-      $view.querySelector('h1')?.insertAdjacentHTML('afterend',
+      const heading = $view.querySelector('.player-name-row') || $view.querySelector('h1');
+      heading?.insertAdjacentHTML('afterend',
         '<p class="small mut local-rating-note">Match records include your edits. Ratings after the edited events are locally reconstructed estimates.</p>');
     }
     if (wire) wire($view);
@@ -782,7 +783,7 @@
   }
 
   function playersSectionHtml(view = '') {
-    const viewingTable = view !== 'best' && view !== 'ranks' && !ARCHIVE_YEARS.includes(Number(view));
+    const viewingTable = view !== 'best' && !ARCHIVE_YEARS.includes(Number(view));
     const active = ' class="active" aria-current="page"';
     const years = ARCHIVE_YEARS.map((year) =>
       '<a href="' + playersHref(year) + '"' + (view === String(year) ? active : '') + '>' + year + '</a>'
@@ -791,8 +792,7 @@
       '<div class="section-links"><a href="' + SITE_ROOT + 'compare/">Compare players →</a></div></div>' +
       '<nav aria-label="Players and rankings"><div class="tabs">' +
       '<a href="' + playersHref() + '"' + (viewingTable ? active : '') + '>Player table</a>' +
-      '<a href="' + playersHref('best') + '"' + (view === 'best' ? active : '') + '>Elo history</a>' +
-      '<a href="' + playersHref('ranks') + '"' + (view === 'ranks' ? active : '') + '>Ranks &amp; distribution</a></div>' +
+      '<a href="' + playersHref('best') + '"' + (view === 'best' ? active : '') + '>Elo history</a></div>' +
       '<div class="year-bar"><span>By year</span>' + years + '</div></nav>';
   }
 
@@ -921,15 +921,18 @@
     return series[index - data.rows.get(uid)[1]] || null;
   }
 
-  function rankBadgeHtml(rank, extraClass = '') {
+  function rankBadgeHtml(rank, extraClass = '', context = '') {
     if (!rank) return '';
     const tier = RANK_TIERS[rank.tier];
     const place = rank.tier === VOID_TIER && rank.place;
     const podium = place ? ['', ' gold', ' silver', ' bronze'][place] || '' : '';
     const name = tier.name + (place ? ' #' + place : '');
-    return '<span class="rank-badge ' + extraClass + '" role="img" aria-label="' + name + '" title="' + name + '">' +
-      '<span class="rank-crest ' + tier.key + podium + '"></span>' +
-      (place ? '<span class="rank-place' + podium + '" aria-hidden="true">' + place + '</span>' : '') + '</span>';
+    const filename = tier.key + (place ? '-' + place : '') + '.png';
+    const src = SITE_ROOT + 'assets/ranks/' + filename;
+    const label = (context ? context + ' · ' : '') + name + ' · Download PNG';
+    return '<a class="rank-badge ' + extraClass + '" href="' + src + '" download="' + filename +
+      '" aria-label="' + esc(label) + '" title="' + esc(label) + '"><img class="rank-crest ' + tier.key + podium +
+      '" src="' + src + '" width="256" height="256" alt="" loading="lazy" decoding="async"></a>';
   }
 
   function rankEloHtml(elo, rank) {
@@ -941,44 +944,68 @@
     return days == null ? '–' : num(days) + (days === 1 ? ' day' : ' days');
   }
 
-  function rankHistogram(standings) {
+  function rankDistributionLine(standings) {
     const lo = standings.at(-1).current, hi = standings[0].current;
-    const unit = Math.max(25, Math.ceil((hi - lo + 1) / 22 / 25) * 25);
+    const unit = Math.max(25, Math.ceil((hi - lo + 1) / 24 / 25) * 25);
     const start = Math.floor(lo / unit) * unit;
-    const bins = Array.from({length:Math.floor((hi - start) / unit) + 1}, () => Array(RANK_TIERS.length).fill(0));
-    standings.forEach(({current, rank}) => { bins[Math.floor((current - start) / unit)][rank.tier]++; });
-    const totals = bins.map(bin => bin.reduce((a, b) => a + b, 0));
-    const step = Math.max(1, Math.ceil(Math.max(...totals) / 4 / 5) * 5);
+    const bins = Array(Math.floor((hi - start) / unit) + 1).fill(0);
+    standings.forEach(({current}) => { bins[Math.floor((current - start) / unit)]++; });
+    const end = start + bins.length * unit;
+    const step = Math.max(1, Math.ceil(Math.max(...bins) / 4 / 5) * 5);
     const max = 4 * step;
-    const bars = bins.map((bin, i) => {
-      const first = start + i * unit;
-      const label = num(first) + '–' + num(first + unit - 1) + ' Elo · ' + num(totals[i]) + ' players';
-      return '<div class="rank-histogram-bin" title="' + label + '" role="img" aria-label="' + label + '">' +
-        bin.map((count, tier) => count ? '<span style="height:' + count / max * 100 + '%;--rank-color:' +
-          RANK_TIERS[tier].color + '"></span>' : '').join('') + '</div>';
+    const width = 900, height = 204;
+    const x = elo => (elo - start) / (end - start) * width;
+    const y = count => height - 4 - (height - 8) * count / max;
+    const sizes = rankSizes(standings.length);
+    let offset = standings.length, lower = start;
+    const bands = sizes.map((size, index) => {
+      if (!size) return '';
+      offset -= size;
+      const upper = offset ? (standings[offset - 1].current + standings[offset].current) / 2 : end;
+      const band = '<rect x="' + x(lower) + '" y="0" width="' + (x(upper) - x(lower)) + '" height="' + height +
+        '" fill="' + RANK_TIERS[index].color + '" fill-opacity="0.14"/>';
+      lower = upper;
+      return band;
     }).join('');
-    return '<div class="rank-histogram" aria-label="Elo distribution"><div class="rank-y-axis" aria-hidden="true">' +
+    const grid = [4, 3, 2, 1, 0].map(n =>
+      '<line x1="0" x2="' + width + '" y1="' + y(n * step) + '" y2="' + y(n * step) + '"/>').join('');
+    const points = bins.map((count, i) => {
+      const first = start + i * unit;
+      return {x:x(first + unit / 2), y:y(count),
+        label:num(first) + '–' + num(first + unit - 1) + ' Elo · ' + num(count) + ' players'};
+    });
+    return '<div class="rank-distribution-chart"><div class="rank-y-axis" aria-hidden="true">' +
       [4,3,2,1,0].map(n => '<span>' + num(n * step) + '</span>').join('') + '</div>' +
-      '<div class="rank-histogram-bars">' + bars + '</div>' +
-      '<div class="rank-x-axis"><span>' + num(start) + '</span><span>Elo</span><span>' + num(start + bins.length * unit) + '</span></div></div>';
+      '<svg class="rank-distribution-plot" viewBox="0 0 ' + width + ' ' + height +
+      '" preserveAspectRatio="none" role="group" aria-label="Player count by Elo range. Colored bands show the rank cutoffs.">' +
+      bands + '<g class="rank-distribution-grid">' + grid + '</g><polyline points="' +
+      points.map(point => point.x + ',' + point.y).join(' ') + '"/>' +
+      points.map(point => '<circle cx="' + point.x + '" cy="' + point.y + '" r="3" role="img" aria-label="' +
+        point.label + '"><title>' + point.label + '</title></circle>').join('') + '</svg>' +
+      '<div class="rank-x-axis"><span>' + num(start) + '</span><span>Elo</span><span>' + num(end) + '</span></div></div>';
+  }
+
+  function ranksHref(solo = false) {
+    return SITE_ROOT + 'ranks/' + (solo ? '?format=1v1' : '');
   }
 
   function viewRanks() {
     const solo = new URLSearchParams(location.search).get('format') === '1v1';
-    const html = playersSectionHtml('ranks') +
-      '<div class="section-head rank-page-head"><h2>Elo ranks</h2><label>Ratings <select id="rank-format">' +
+    const html = '<div class="section-head rank-page-head"><h1>Elo ranks</h1><label>Ratings <select id="rank-format">' +
       '<option value="all">Overall</option><option value="1v1"' + (solo ? ' selected' : '') +
       '>1v1 only</option></select></label></div><div id="rank-data"><p class="mut">Loading Elo ranks…</p></div>';
-    render('players', 'Elo Ranks & Distribution', html, root => {
+    render('ranks', 'Elo Ranks & Distribution', html, root => {
       const body = root.querySelector('#rank-data');
       root.querySelector('#rank-format').onchange = event =>
-        navigate(playersHref('ranks') + '&format=' + event.target.value);
+        navigate(ranksHref(event.target.value === '1v1'));
       loadRatingHistory(solo).then(data => {
         if (!body.isConnected) return;
         const history = rankHistory(data);
         const standings = history.latest;
         if (!standings.length) { body.textContent = 'No rated players in this format.'; return; }
         const sizes = rankSizes(standings.length);
+        const podium = ['Gold', 'Silver', 'Bronze'].map((name, index) =>
+          rankBadgeHtml({tier:VOID_TIER, place:index + 1}, '', name)).join('');
         const bands = RANK_TIERS.map((tier, index) => {
           const count = sizes[index];
           const end = standings.length - sizes.slice(0, index).reduce((a, b) => a + b, 0);
@@ -991,7 +1018,9 @@
             rankBadgeHtml({tier:index}, 'rank-badge-large') + '<h3>' + tier.name + '</h3>' +
             '<strong class="rank-tier-elo">' + elo + (count ? ' Elo' : '') + '</strong>' +
             '<span>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</span>' +
-            '<span>' + num(count) + ' players · ' + formatPct(count / standings.length) + '</span></article>';
+            '<span>' + num(count) + ' players · ' + formatPct(count / standings.length) + '</span>' +
+            (index === VOID_TIER ? '<div class="rank-podium" aria-label="Gold, silver and bronze for the top three">' +
+              podium + '</div>' : '') + '</article>';
         }).join('');
         const reigns = [...history.byPlayer.entries()].filter(([, series]) => series.at(-1).wasOne)
           .map(([uid, series]) => ({uid, days:series.at(-1).totalOne}))
@@ -1000,7 +1029,7 @@
         replaceAvatarHtml(body, '<p class="lede">' + num(standings.length) + ' rated players · ' +
           esc(fmtDate(data.snapshots.at(-1)[1])) + '</p>' +
           '<div class="rank-tier-grid">' + bands + '</div>' +
-          '<section class="card section rank-distribution"><h2>Elo distribution</h2>' + rankHistogram(standings) +
+          '<section class="card section rank-distribution"><h2>Elo distribution</h2>' + rankDistributionLine(standings) +
           '<p class="mut small">The top 20 are Void Sovereign. Recruit targets 70%, Phantom 7.5%, and Necrolord 2%. Warlord fills the remaining places. ' +
           'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap.</p></section>' +
           '<section class="card section"><div class="section-head"><h2>Most time at #1</h2>' +
@@ -2855,7 +2884,8 @@
       '<div class="player-head">' +
       '<div class="player-head-main">' +
       avatarHtml(uid, 'large') +
-      '<div><h1 translate="no">' + esc(pl.username) + '</h1><div class="p-sub">' +
+      '<div><div class="player-name-row"><h1 translate="no">' + esc(pl.username) + '</h1>' +
+      '<span class="player-header-ranks" id="player-header-ranks" hidden></span></div><div class="p-sub">' +
       subBits.join(' · ') +
       '</div></div></div>' +
       '<div class="player-head-controls">' + scopeFilterHtml(playersState) + '</div>' +
@@ -3084,10 +3114,15 @@
         const summary = ratingSummaryFromHistory(data, uid);
         const ranked = playerRankAt(data, uid);
         if (summary && ranked) {
+          const headerRanks = root.querySelector('#player-header-ranks');
+          const scopeLabel = solo ? '1v1' : 'Overall';
+          headerRanks.innerHTML = rankBadgeHtml(ranked.rank, 'rank-badge-profile', 'Current ' + scopeLabel + ' rank') +
+            rankBadgeHtml(ranked.peak, 'rank-badge-profile', 'Peak ' + scopeLabel + ' rank');
+          headerRanks.hidden = false;
           const rankPanel = root.querySelector('#player-ranks');
           rankPanel.hidden = false;
           rankPanel.innerHTML = '<div class="section-head"><h2>' + (solo ? '1v1 rank' : 'Overall rank') +
-            '</h2><div class="section-links"><a href="' + playersHref('ranks') + (solo ? '&amp;format=1v1' : '') +
+            '</h2><div class="section-links"><a href="' + ranksHref(solo) +
             '">Ranks &amp; distribution →</a></div></div><dl class="player-rank-stats">' +
             '<div><dt>Current Elo</dt><dd>' + rankEloHtml(summary.current, ranked.rank) + '</dd></div>' +
             '<div><dt>Peak Elo</dt><dd>' + rankEloHtml(summary.peak, ranked.peak) + '</dd></div>' +
@@ -4200,11 +4235,20 @@
       }
       return viewPlayer(uid);
     }
+    if (seg[0] === 'ranks') {
+      replaceLegacyHash(legacyHash, ranksHref(new URLSearchParams(location.search).get('format') === '1v1'));
+      return viewRanks();
+    }
     if (['players', 'rankings', 'leaderboards'].includes(seg[0])) {
       const params = new URLSearchParams(location.search);
       const view = seg[0] === 'rankings' ? (seg[1] || 'current') : (params.get('view') || '');
+      if (view === 'ranks') {
+        const href = ranksHref(params.get('format') === '1v1');
+        history.replaceState(history.state, '', href);
+        return viewRanks();
+      }
       const year = /^\d{4}$/.test(view) && ARCHIVE_YEARS.includes(Number(view)) ? Number(view) : null;
-      if (view && view !== 'best' && view !== 'ranks' && !year && !PLAYER_RANKING_PRESETS.has(view)) return viewNotFound();
+      if (view && view !== 'best' && !year && !PLAYER_RANKING_PRESETS.has(view)) return viewNotFound();
       if (legacyHash || seg[0] !== 'players') {
         if (view) params.set('view', view);
         const query = params.toString();
@@ -4212,7 +4256,6 @@
           (legacyHash ? '' : location.hash));
       }
       if (view === 'best') return viewBestPlayers();
-      if (view === 'ranks') return viewRanks();
       if (year) return viewYearRankings(year);
       return viewPlayers(view);
     }
