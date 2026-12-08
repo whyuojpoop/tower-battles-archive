@@ -1707,6 +1707,113 @@ details.matches-details summary, details.results-details summary, details.entrie
 }
 
 /* ---------- rankings & methodology ---------- */
+.rank-badge {
+  position: relative;
+  display: inline-grid;
+  vertical-align: middle;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+.rank-crest {
+  width: 100%;
+  height: 100%;
+  background: url("assets/rank-atlas.png") no-repeat;
+  background-size: 300% 200%;
+}
+.rank-crest.recruit { background-position: 0 0; }
+.rank-crest.warlord { background-position: 50% 0; }
+.rank-crest.phantom { background-position: 100% 0; }
+.rank-crest.necrolord { background-position: 0 100%; }
+.rank-crest.void { background-position: 50% 100%; }
+.rank-crest.gold { filter: grayscale(1) sepia(1) saturate(4); }
+.rank-crest.silver { filter: grayscale(1) brightness(1.24); }
+.rank-crest.bronze { filter: grayscale(1) sepia(1) saturate(2.8) brightness(0.94); }
+.rank-place {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  padding: 1px 3px;
+  min-width: 13px;
+  border: 1px solid #a680ce;
+  border-radius: 4px;
+  background: #2a1641;
+  color: #f6edff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+.rank-place.gold { background: #f4cb65; color: #362400; border-color: #f9db90; }
+.rank-place.silver { background: #d3dce4; color: #24303c; border-color: #f2f6fa; }
+.rank-place.bronze { background: #b87853; color: #1f1009; border-color: #e3aa86; }
+.rank-elo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rank-elo strong { min-width: 4ch; }
+.rank-page-head { margin-top: 20px; }
+.rank-page-head select {
+  margin-left: 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.rank-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(162px, 100%), 1fr));
+  gap: 10px;
+}
+.rank-tier-grid .rank-tier-card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  margin: 0;
+  padding: 12px 8px 14px;
+  text-align: center;
+  border-top: 3px solid var(--rank-color);
+}
+.rank-badge-large { width: 92px; height: 92px; }
+.rank-tier-card h3 { margin: 2px 0 4px; }
+.rank-tier-card > span:not(.rank-badge) { color: var(--ink-2); font-size: 12px; }
+.rank-tier-elo { font-size: 16px; font-variant-numeric: tabular-nums; }
+.rank-histogram {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: 200px auto;
+  gap: 6px 8px;
+  font-size: 11px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.rank-y-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+.rank-x-axis { grid-column: 2; display: flex; justify-content: space-between; }
+.rank-histogram-bars {
+  display: flex;
+  gap: clamp(1px, 0.35vw, 5px);
+  border-bottom: 1px solid var(--hairline);
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--hairline) calc(25% - 1px) 25%);
+}
+.rank-histogram-bin {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column-reverse;
+}
+.rank-histogram-bin span { flex: none; width: 100%; background: var(--rank-color); }
+.rank-distribution .small { margin: 12px 0 0; }
+.player-rank-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 12px 0 0; }
+.player-rank-stats dt { font-size: 12px; color: var(--ink-2); }
+.player-rank-stats dd { display: flex; align-items: center; margin: 3px 0 0; min-height: 30px; }
+
 .card-head {
   display: flex;
   align-items: baseline;

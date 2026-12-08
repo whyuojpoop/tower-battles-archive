@@ -782,7 +782,7 @@
   }
 
   function playersSectionHtml(view = '') {
-    const viewingTable = view !== 'best' && !ARCHIVE_YEARS.includes(Number(view));
+    const viewingTable = view !== 'best' && view !== 'ranks' && !ARCHIVE_YEARS.includes(Number(view));
     const active = ' class="active" aria-current="page"';
     const years = ARCHIVE_YEARS.map((year) =>
       '<a href="' + playersHref(year) + '"' + (view === String(year) ? active : '') + '>' + year + '</a>'
@@ -791,7 +791,8 @@
       '<div class="section-links"><a href="' + SITE_ROOT + 'compare/">Compare players →</a></div></div>' +
       '<nav aria-label="Players and rankings"><div class="tabs">' +
       '<a href="' + playersHref() + '"' + (viewingTable ? active : '') + '>Player table</a>' +
-      '<a href="' + playersHref('best') + '"' + (view === 'best' ? active : '') + '>Elo history</a></div>' +
+      '<a href="' + playersHref('best') + '"' + (view === 'best' ? active : '') + '>Elo history</a>' +
+      '<a href="' + playersHref('ranks') + '"' + (view === 'ranks' ? active : '') + '>Ranks &amp; distribution</a></div>' +
       '<div class="year-bar"><span>By year</span>' + years + '</div></nav>';
   }
 
@@ -819,11 +820,13 @@
       .filter((uid) => TBC.players.has(uid))
       .map((uid) => ratingSummaryFromHistory(data, uid))
       .filter(Boolean)
-      .sort((a, b) => {
-        if (b.current !== a.current) return b.current - a.current;
-        return (records.get(b.uid)?.mw || 0) - (records.get(a.uid)?.mw || 0) ||
-          playerName(a.uid).localeCompare(playerName(b.uid), undefined, { sensitivity: 'base' });
-      });
+      .sort((a, b) => compareCurrentRatings(a, b, records));
+  }
+
+  function compareCurrentRatings(a, b, records) {
+    return b.current - a.current ||
+      (records.get(b.uid)?.mw || 0) - (records.get(a.uid)?.mw || 0) ||
+      playerName(a.uid).localeCompare(playerName(b.uid), undefined, {sensitivity:'base'});
   }
 
   function sortedPeakRatings(data) {
@@ -837,6 +840,180 @@
         return a.peakSnapshot - b.peakSnapshot ||
           playerName(a.uid).localeCompare(playerName(b.uid), undefined, { sensitivity: 'base' });
       });
+  }
+
+  const RANK_TIERS = [
+    {key:'recruit', name:'Recruit', color:'#62b73b'},
+    {key:'warlord', name:'Warlord', color:'#318fec'},
+    {key:'phantom', name:'Phantom', color:'#737984'},
+    {key:'necrolord', name:'Necrolord', color:'#ef515c'},
+    {key:'void', name:'Void Sovereign', color:'#ae69ef'},
+  ];
+  const VOID_TIER = RANK_TIERS.length - 1;
+  const RATING_COLUMNS = ['rating', 'peakrating', 'rankheld'];
+  const rankHistoryCache = new WeakMap();
+
+  function rankSizes(count) {
+    const voidCount = Math.min(count, 20);
+    const necrolord = Math.min(count - voidCount, Math.round(count * 0.02));
+    const phantom = Math.min(count - voidCount - necrolord, Math.round(count * 0.075));
+    const recruit = Math.min(count - voidCount - necrolord - phantom, Math.round(count * 0.70));
+    const warlord = count - recruit - phantom - necrolord - voidCount;
+    return [recruit, warlord, phantom, necrolord, voidCount];
+  }
+
+  function rankAtPlace(place, sizes) {
+    let cutoff = 0;
+    for (let tier = VOID_TIER; tier >= 0; tier--) {
+      cutoff += sizes[tier];
+      if (place <= cutoff) {
+        // Only Void uses an exact numbered rank. Other ranks follow the tier.
+        return {tier, place, strength:tier * 100 + (tier === VOID_TIER ? 21 - place : 0)};
+      }
+    }
+    return null;
+  }
+
+  function rankHistory(data) {
+    if (rankHistoryCache.has(data)) return rankHistoryCache.get(data);
+    const groups = data.snapshots.map(() => []);
+    const days = data.snapshots.map(([, date]) => Date.parse(date) / 86400000);
+    const records = data.solo ? ONE_V_ONE_AGG : TBC.agg;
+    const byPlayer = new Map();
+    for (const [uid, row] of data.rows) {
+      if (!TBC.players.has(uid)) continue;
+      byPlayer.set(uid, []);
+      for (let offset = 2; offset < row.length; offset++) {
+        groups[row[1] + offset - 2].push({uid, current:row[offset]});
+      }
+    }
+    for (const [index, group] of groups.entries()) {
+      group.sort((a, b) => compareCurrentRatings(a, b, records));
+      const gap = index ? days[index] - days[index - 1] : 0;
+      const sizes = rankSizes(group.length);
+      for (const [order, item] of group.entries()) {
+        const rank = rankAtPlace(order + 1, sizes);
+        const series = byPlayer.get(item.uid);
+        const previous = series.at(-1);
+        const best = !previous || rank.strength > previous.peak.strength;
+        const held = previous && previous.rank.strength === previous.peak.strength ? gap : 0;
+        const numberOne = previous?.rank.place === 1 ? gap : 0;
+        series.push({
+          rank,
+          peak:best ? rank : previous.peak,
+          peakHeld:best ? 0 : previous.peakHeld + held,
+          totalOne:(previous?.totalOne ?? 0) + numberOne,
+          wasOne:rank.place === 1 || previous?.wasOne,
+        });
+        item.rank = rank;
+      }
+    }
+    const result = {byPlayer, latest:groups.at(-1) || []};
+    rankHistoryCache.set(data, result);
+    return result;
+  }
+
+  function playerRankAt(data, uid, index = null) {
+    if (!data?.rows.has(uid)) return null;
+    const series = rankHistory(data).byPlayer.get(uid);
+    if (!series?.length) return null;
+    if (index == null) return series.at(-1);
+    return series[index - data.rows.get(uid)[1]] || null;
+  }
+
+  function rankBadgeHtml(rank, extraClass = '') {
+    if (!rank) return '';
+    const tier = RANK_TIERS[rank.tier];
+    const place = rank.tier === VOID_TIER && rank.place;
+    const podium = place ? ['', ' gold', ' silver', ' bronze'][place] || '' : '';
+    const name = tier.name + (place ? ' #' + place : '');
+    return '<span class="rank-badge ' + extraClass + '" role="img" aria-label="' + name + '" title="' + name + '">' +
+      '<span class="rank-crest ' + tier.key + podium + '"></span>' +
+      (place ? '<span class="rank-place' + podium + '" aria-hidden="true">' + place + '</span>' : '') + '</span>';
+  }
+
+  function rankEloHtml(elo, rank) {
+    return elo == null ? '<span class="mut">–</span>' :
+      '<span class="rank-elo">' + rankBadgeHtml(rank) + '<strong>' + num(elo) + '</strong></span>';
+  }
+
+  function rankDays(days) {
+    return days == null ? '–' : num(days) + (days === 1 ? ' day' : ' days');
+  }
+
+  function rankHistogram(standings) {
+    const lo = standings.at(-1).current, hi = standings[0].current;
+    const unit = Math.max(25, Math.ceil((hi - lo + 1) / 22 / 25) * 25);
+    const start = Math.floor(lo / unit) * unit;
+    const bins = Array.from({length:Math.floor((hi - start) / unit) + 1}, () => Array(RANK_TIERS.length).fill(0));
+    standings.forEach(({current, rank}) => { bins[Math.floor((current - start) / unit)][rank.tier]++; });
+    const totals = bins.map(bin => bin.reduce((a, b) => a + b, 0));
+    const step = Math.max(1, Math.ceil(Math.max(...totals) / 4 / 5) * 5);
+    const max = 4 * step;
+    const bars = bins.map((bin, i) => {
+      const first = start + i * unit;
+      const label = num(first) + '–' + num(first + unit - 1) + ' Elo · ' + num(totals[i]) + ' players';
+      return '<div class="rank-histogram-bin" title="' + label + '" role="img" aria-label="' + label + '">' +
+        bin.map((count, tier) => count ? '<span style="height:' + count / max * 100 + '%;--rank-color:' +
+          RANK_TIERS[tier].color + '"></span>' : '').join('') + '</div>';
+    }).join('');
+    return '<div class="rank-histogram" aria-label="Elo distribution"><div class="rank-y-axis" aria-hidden="true">' +
+      [4,3,2,1,0].map(n => '<span>' + num(n * step) + '</span>').join('') + '</div>' +
+      '<div class="rank-histogram-bars">' + bars + '</div>' +
+      '<div class="rank-x-axis"><span>' + num(start) + '</span><span>Elo</span><span>' + num(start + bins.length * unit) + '</span></div></div>';
+  }
+
+  function viewRanks() {
+    const solo = new URLSearchParams(location.search).get('format') === '1v1';
+    const html = playersSectionHtml('ranks') +
+      '<div class="section-head rank-page-head"><h2>Elo ranks</h2><label>Ratings <select id="rank-format">' +
+      '<option value="all">Overall</option><option value="1v1"' + (solo ? ' selected' : '') +
+      '>1v1 only</option></select></label></div><div id="rank-data"><p class="mut">Loading Elo ranks…</p></div>';
+    render('players', 'Elo Ranks & Distribution', html, root => {
+      const body = root.querySelector('#rank-data');
+      root.querySelector('#rank-format').onchange = event =>
+        navigate(playersHref('ranks') + '&format=' + event.target.value);
+      loadRatingHistory(solo).then(data => {
+        if (!body.isConnected) return;
+        const history = rankHistory(data);
+        const standings = history.latest;
+        if (!standings.length) { body.textContent = 'No rated players in this format.'; return; }
+        const sizes = rankSizes(standings.length);
+        const bands = RANK_TIERS.map((tier, index) => {
+          const count = sizes[index];
+          const end = standings.length - sizes.slice(0, index).reduce((a, b) => a + b, 0);
+          const lower = (standings.length - end) / standings.length;
+          const upper = lower + count / standings.length;
+          const formatPct = ratio => (ratio * 100).toLocaleString('en-US', {maximumFractionDigits:2}) + '%';
+          const low = standings[end - 1]?.current, high = standings[end - count]?.current;
+          const elo = !count ? '–' : low === high ? num(low) : num(low) + '–' + num(high);
+          return '<article class="card rank-tier-card" style="--rank-color:' + tier.color + '">' +
+            rankBadgeHtml({tier:index}, 'rank-badge-large') + '<h3>' + tier.name + '</h3>' +
+            '<strong class="rank-tier-elo">' + elo + (count ? ' Elo' : '') + '</strong>' +
+            '<span>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</span>' +
+            '<span>' + num(count) + ' players · ' + formatPct(count / standings.length) + '</span></article>';
+        }).join('');
+        const reigns = [...history.byPlayer.entries()].filter(([, series]) => series.at(-1).wasOne)
+          .map(([uid, series]) => ({uid, days:series.at(-1).totalOne}))
+          .sort((a, b) => b.days - a.days || playerName(a.uid).localeCompare(playerName(b.uid)));
+        const query = solo ? '?format=1v1' : '?format=all';
+        replaceAvatarHtml(body, '<p class="lede">' + num(standings.length) + ' rated players · ' +
+          esc(fmtDate(data.snapshots.at(-1)[1])) + '</p>' +
+          '<div class="rank-tier-grid">' + bands + '</div>' +
+          '<section class="card section rank-distribution"><h2>Elo distribution</h2>' + rankHistogram(standings) +
+          '<p class="mut small">The top 20 are Void Sovereign. Recruit targets 70%, Phantom 7.5%, and Necrolord 2%. Warlord fills the remaining places. ' +
+          'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap.</p></section>' +
+          '<section class="card section"><div class="section-head"><h2>Most time at #1</h2>' +
+          '<div class="section-links"><a href="' + playersHref(solo ? '1v1-rankheld' : 'rankheld') + '">All players by peak rank held →</a></div></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Total time at #1</th></tr></thead><tbody>' +
+          reigns.map(row => '<tr><td>' + playerWithAvatar(row.uid, query) + '</td><td class="num">' +
+            rankDays(row.days) + '</td></tr>').join('') + '</tbody></table></div>' +
+          '<p class="mut small">Ranks are measured after each tournament. Peak rank held adds all time spent at a player’s best tier, ' +
+          'or at their exact best Void place. Time is measured through the latest tournament snapshot.</p></section>');
+      }).catch(() => {
+        if (body.isConnected) body.textContent = 'Rank history could not be loaded.';
+      });
+    });
   }
 
   function recentFinalsVideoCards(count) {
@@ -1597,13 +1774,16 @@
 
   function viewBestPlayers() {
     const params = new URLSearchParams(location.search);
-    const solo = params.get('format') === '1v1', byCurrent = params.get('metric') !== 'peak';
+    const solo = params.get('format') === '1v1';
+    if (params.has('metric')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('metric');
+      history.replaceState(history.state, '', url);
+    }
     const html = playersSectionHtml('best') +
       '<div class="card"><div class="filters">' +
       '<label>Ratings <select id="best-format"><option value="all">Overall</option>' +
       '<option value="1v1"' + (solo ? ' selected' : '') + '>1v1 only</option></select></label>' +
-      '<label>Rank by <select id="best-metric"><option value="current">Rating at this date</option>' +
-      '<option value="peak"' + (byCurrent ? '' : ' selected') + '>Highest peak to date</option></select></label>' +
       '<label>Top <input id="best-limit" type="number" min="1" step="1" value="5" aria-label="Number of leaders"></label></div>' +
       '<div class="rating-chart-head"><h2>Rating history</h2>' +
       '<div class="best-date-controls"><button class="btn" id="best-in" aria-label="Zoom in">+</button>' +
@@ -1614,7 +1794,7 @@
       '<g id="best-grid"></g><svg id="best-lines" x="52" y="12" width="823" height="234" preserveAspectRatio="none"></svg>' +
       '<line id="best-marker" class="best-date-marker" y1="12" y2="246"/></svg>' +
       '<div class="rating-tooltip" id="best-tip" hidden></div>' +
-      '<p class="rating-chart-note" id="best-help">' + (byCurrent ? '' : 'Lines show tournament Elo for players ranked by peak. ') +
+      '<p class="rating-chart-note" id="best-help">' +
       'Lines appear when players enter the selected top group. Each player’s matches are spaced evenly between tournament dates. Solid lines show estimated match Elo. ' +
       'Dashed lines show the adjustment to the recorded tournament rating. ' +
       'Hover over a match to see its Elo change. Scroll over a line to zoom in time and Elo. Drag to pan in either direction, or click to inspect the standings. ' +
@@ -1638,11 +1818,10 @@
     render('players', 'Elo History', html, root => {
       const chart = root.querySelector('#best-chart').parentElement;
       const get = id => chart.querySelector('#best-' + id);
-      const format = get('format'), metric = get('metric'), input = get('limit');
-      format.onchange = metric.onchange = () => {
+      const format = get('format'), input = get('limit');
+      format.onchange = () => {
         const url = new URL(location.href);
         url.searchParams.set('format', format.value);
-        url.searchParams.set('metric', metric.value);
         navigate(url.href);
       };
       loadRatingHistory(solo).then(data => {
@@ -1651,7 +1830,7 @@
           get('date').textContent = 'No rating history available.';
           return;
         }
-        const rankings = rankBestHistory(data, byCurrent);
+        const rankings = rankBestHistory(data, true);
         const matches = bestMatchHistory(data);
         const groups = new Map(TBC.groups.map(g => [g.id, g.title]));
         const start = Date.parse(data.snapshots[0][1] + 'T00:00:00Z'), dayMs = 86400000;
@@ -1704,16 +1883,13 @@
             fmtDate(day) + ' · ' + (groups.get(id) || id);
           get('prev').disabled = index === 0 && !progress;
           get('next').disabled = index === days.length - 1;
-          const table = '<table class="tbl"><caption>Top ' + limit + ' by ' +
-            (byCurrent ? 'rating on this date' : 'peak rating through this date') +
-            '</caption><thead><tr><th>#</th><th>Player</th><th class="num">Peak</th><th>Peak reached</th>' +
+          const table = '<table class="tbl"><caption>Top ' + limit + ' by rating on this date' +
+            '</caption><thead><tr><th>#</th><th>Player</th>' +
             '<th class="num">Rating at date</th></tr></thead><tbody>' +
             historyLines.leadersAt(index,progress).map((r,i) => '<tr><td class="rank">' + (i+1) +
               '</td><td><span class="compare-name-cell"><span class="compare-color" style="background:' +
               historyLines.series.get(r.uid).color + '"></span>' + playerWithAvatar(r.uid, solo ? '?format=1v1' : '?format=all') +
-              '</span></td><td class="num">' + Math.round(r.peak) + '</td><td>' +
-              (progress && r.reached === index+1 ? 'This tournament (est.)' : esc(fmtDate(data.snapshots[r.reached][1]))) +
-              '</td><td class="num">' + Math.round(r.current) + '</td></tr>').join('') + '</tbody></table>';
+              '</span></td><td class="num">' + Math.round(r.current) + '</td></tr>').join('') + '</tbody></table>';
           replaceAvatarHtml(get('list'), table);
           drawMarker();
         }
@@ -1766,7 +1942,7 @@
           playback?.jump(days[index] + ((days[index + 1] ?? days[index]) - days[index]) * playbackFraction(progress));
         }
         function updateLines() {
-          historyLines = bestHistorySeries(rankings, days, limit, matches, byCurrent);
+          historyLines = bestHistorySeries(rankings, days, limit, matches, true);
           lines.innerHTML = [...historyLines.series].map(([uid, line]) =>
             '<path class="rating-line" data-player="' + esc(String(uid)) + '" style="stroke:' + line.color +
             '" d="' + line.path + '"/>' + (line.adjustments ? '<path class="rating-line" aria-hidden="true" ' +
@@ -2811,6 +2987,7 @@
 
     html += '<div class="grid-2 section">' + matesHtml + rivalsHtml + '</div>';
 
+    html += '<section class="card section" id="player-ranks" hidden></section>';
     // Estimated rating history at the bottom (secondary metric)
     html += '<div class="card section rating-chart-card" id="player-rating-chart">' +
       '<div class="rating-chart-head"><h2>Estimated rating</h2>' +
@@ -2904,8 +3081,20 @@
         ratingChart.hidden = false;
         ratingChart.innerHTML = playerRatingChartHtml(data, uid);
         wirePlayerRatingChart(ratingChart);
+        const summary = ratingSummaryFromHistory(data, uid);
+        const ranked = playerRankAt(data, uid);
+        if (summary && ranked) {
+          const rankPanel = root.querySelector('#player-ranks');
+          rankPanel.hidden = false;
+          rankPanel.innerHTML = '<div class="section-head"><h2>' + (solo ? '1v1 rank' : 'Overall rank') +
+            '</h2><div class="section-links"><a href="' + playersHref('ranks') + (solo ? '&amp;format=1v1' : '') +
+            '">Ranks &amp; distribution →</a></div></div><dl class="player-rank-stats">' +
+            '<div><dt>Current Elo</dt><dd>' + rankEloHtml(summary.current, ranked.rank) + '</dd></div>' +
+            '<div><dt>Peak Elo</dt><dd>' + rankEloHtml(summary.peak, ranked.peak) + '</dd></div>' +
+            '<div><dt>Peak rank held</dt><dd>' + rankDays(ranked.peakHeld) + '</dd></div></dl>';
+        }
         if (!initialRating) {
-          const r = ratingSummaryFromHistory(data, uid);
+          const r = summary;
           if (r) {
             const summaryObj = {
               current: r.current,
@@ -2933,7 +3122,7 @@
 
   const playersState = {
     q: '', sort: 'wins', dir: -1, shown: 100, v: 'all', ts: 'all',
-    visible: new Set(['wins', 'finals', 'record', 'winrate', 'activity', 'last']),
+    visible: new Set(['wins', 'finals', 'record', 'winrate', 'activity', 'rating', 'peakrating', 'rankheld', 'last']),
     streakPeriod: 'historical', streakType: 'wins', streakContinuous: false,
     ratingSnapshot: null,
   };
@@ -2991,18 +3180,8 @@
     return ratingSeriesValue(scopedRatingData()?.peakDates, uid);
   }
 
-  function peakRatingHtml(uid) {
-    const value = peakRatingValue(uid);
-    const snapshotIndex = peakRatingSnapshot(uid);
-    if (value == null || snapshotIndex == null) return '<span class="mut">–</span>';
-    const snapshot = scopedRatingData()?.snapshots[snapshotIndex];
-    return String(value) + (snapshot
-      ? '<div class="metric-sub">' + esc(fmtDate(snapshot[1])) + '</div>'
-      : '');
-  }
-
   function ratingColumnsVisible() {
-    return playersState.visible.has('rating') || playersState.visible.has('peakrating');
+    return ratingsAvailableForScope() && RATING_COLUMNS.some(key => playersState.visible.has(key));
   }
 
   function ratingsAvailableForScope() {
@@ -3025,34 +3204,33 @@
     { key: 'winrate', label: 'Win %', num: true, get: (a) => a.matches >= 20 ? a.winRate + a.matches / 1e6 : -1, html: (a) => a.matches ? pct(a.winRate) : '<span class="mut">–</span>', title: 'Sorting places players with fewer than 20 matches after qualified players' },
     { key: 'activity', label: 'Entries', num: true, get: (a) => a.entries.length + a.events / 1e4, html: (a) => '<span title="' + num(a.events) + ' tournaments">' + num(a.entries.length) + '</span>', title: 'Total bracket entries (hover for distinct tournaments)' },
     { key: 'streak', label: 'Best streak', num: true, get: streakValue, html: (a) => num(streakValue(a)), title: 'Configured with the streak settings above the table' },
-    { key: 'rating', label: 'Estimated rating', num: true, get: (a) => ratingValue(a.uid) ?? -Infinity, html: (a) => { const value = ratingValue(a.uid); return value == null ? '<span class="mut">–</span>' : '<strong>' + value + '</strong>'; }, title: 'Estimated skill rating after the selected tournament group' },
-    { key: 'peakrating', label: 'Peak rating', num: true, get: (a) => peakRatingValue(a.uid) ?? -Infinity, html: (a) => { const v = peakRatingValue(a.uid); const idx = peakRatingSnapshot(a.uid); const snap = idx != null ? scopedRatingData()?.snapshots[idx] : null; return v == null ? '<span class="mut">–</span>' : '<span title="' + (snap ? 'Peak reached ' + esc(fmtDate(snap[1])) : '') + '">' + v + '</span>'; }, title: 'Highest estimated skill rating through the selected tournament group' },
+    { key: 'rating', label: 'Current Elo', num: true, title: 'Estimated Elo and rank at the selected snapshot' },
+    { key: 'peakrating', label: 'Peak Elo', num: true, title: 'Highest Elo and best rank reached by the selected snapshot' },
+    { key: 'rankheld', label: 'Peak rank held', num: true, title: 'Total time at the highest tier or the exact best Void place' },
     { key: 'last', label: 'Last seen', num: true, get: (a) => a.last, html: (a) => '<span class="mut small nowrap">' + esc(fmtDate(a.last)) + '</span>' },
   ];
 
   const PLAYER_RANKING_PRESETS = new Map([
-    ['current', 'Current Elo', 'rating', ['rating', 'peakrating', 'wins', 'record', 'last']],
-    ['peak', 'Peak Elo', 'peakrating', ['peakrating', 'rating', 'wins', 'record']],
-    ['1v1', 'Current 1v1 Elo', 'rating', ['rating', 'peakrating', 'wins', 'record', 'last']],
-    ['1v1-peak', 'Peak 1v1 Elo', 'peakrating', ['peakrating', 'rating', 'wins', 'record']],
+    ['current', 'Current Elo', 'rating', ['rating', 'peakrating', 'rankheld', 'wins', 'record', 'last']],
+    ['peak', 'Peak Elo', 'peakrating', ['peakrating', 'rating', 'rankheld', 'wins', 'record']],
+    ['rankheld', 'Time at peak rank', 'rankheld', ['rankheld', 'peakrating', 'rating', 'wins', 'record']],
+    ['1v1', 'Current 1v1 Elo', 'rating', ['rating', 'peakrating', 'rankheld', 'wins', 'record', 'last']],
+    ['1v1-peak', 'Peak 1v1 Elo', 'peakrating', ['peakrating', 'rating', 'rankheld', 'wins', 'record']],
+    ['1v1-rankheld', 'Time at peak 1v1 rank', 'rankheld', ['rankheld', 'peakrating', 'rating', 'wins', 'record']],
     ['wins', 'All-time tournament wins', 'wins', ['wins', 'finals', 'record', 'winrate', 'activity', 'rating']],
     ['tbc2-wins', 'TBC2 tournament wins', 'wins', ['wins', 'finals', 'record', 'winrate', 'activity', 'rating']],
   ].map(([mode, label, sort, columns]) => [mode, {label, sort, columns}]));
 
   function viewPlayers(mode = '') {
     const preset = PLAYER_RANKING_PRESETS.get(mode);
-    const solo = mode === '1v1' || mode === '1v1-peak';
+    const solo = mode.startsWith('1v1');
     const tbc2 = mode === 'tbc2-wins';
     const state = preset ? {
       q: playersState.q, sort: preset.sort, dir: -1, shown: 100,
       v: tbc2 ? 'tbc2' : 'all', ts: solo ? '1v1' : 'all',
     } : playersState;
-    if (!preset && !ratingsAvailableForScope() && ratingColumnsVisible()) {
-      state.visible.delete('rating');
-      state.visible.delete('peakrating');
-      if (state.sort === 'rating' || state.sort === 'peakrating') {
-        state.sort = 'wins'; state.dir = -1;
-      }
+    if (!preset && !ratingsAvailableForScope() && RATING_COLUMNS.includes(state.sort)) {
+      state.sort = 'wins'; state.dir = -1;
     }
     const html = playersSectionHtml(mode) +
       '<div class="filters"><label>View <select id="player-view">' +
@@ -3065,7 +3243,7 @@
       (preset ? '' :
       '<div class="metric-picker"><span>Columns</span>' + PLAYER_COLS.filter((c) => !c.fixed).map((c) =>
         '<button type="button" data-column="' + c.key + '" aria-pressed="' + state.visible.has(c.key) + '"' +
-        ((c.key === 'rating' || c.key === 'peakrating') && !ratingsAvailableForScope() ? ' disabled title="Choose 1v1, or all team sizes across both eras, for rating columns"' : '') + '>' + c.label + '</button>'
+        (RATING_COLUMNS.includes(c.key) && !ratingsAvailableForScope() ? ' disabled title="Choose 1v1, or all team sizes across both eras, for rating columns"' : '') + '>' + c.label + '</button>'
       ).join('') + '</div>' +
       '<div class="streak-config" id="streak-config"' + (state.visible.has('streak') ? '' : ' hidden') + '>' +
       '<span>Streak settings</span>' +
@@ -3100,6 +3278,7 @@
       const $ratingSlider = root.querySelector('#rating-snapshot');
       const $ratingLabel = root.querySelector('#rating-snapshot-label');
       let ratingDrawTimer = 0;
+      let presetData;
       let presetSummaries = new Map();
       let presetRank = new Map();
       const rankingByElo = preset && preset.sort !== 'wins';
@@ -3113,6 +3292,7 @@
         $context.textContent = rankingByElo ? 'Loading ratings…' : scope;
         loadRatingHistory(solo).then(data => {
           if (!$t.isConnected) return;
+          presetData = data;
           const summaries = preset.sort === 'peakrating' ? sortedPeakRatings(data) : sortedCurrentRatings(data);
           presetSummaries = new Map(summaries.map(item => [item.uid, item]));
           if (rankingByElo) {
@@ -3165,19 +3345,30 @@
         const rows = all;
         const visibleCols = preset
           ? ['name', ...preset.columns].map(key => PLAYER_COLS.find(c => c.key === key))
-          : PLAYER_COLS.filter(c => c.fixed || state.visible.has(c.key));
+          : PLAYER_COLS.filter(c => c.fixed || (state.visible.has(c.key) &&
+            (!RATING_COLUMNS.includes(c.key) || ratingsAvailableForScope())));
+        const tableRatingData = preset ? presetData : scopedRatingData();
+        const rankFor = uid => preset || state.ratingSnapshot != null
+          ? playerRankAt(tableRatingData, uid, preset ? null : state.ratingSnapshot) : null;
+        const eloFor = uid => preset ? presetSummaries.get(uid)?.current : ratingValue(uid);
+        const peakFor = uid => preset ? presetSummaries.get(uid)?.peak : peakRatingValue(uid);
         const valueFor = (col, a) => {
-          if (preset && col.key === 'rating') return presetSummaries.get(a.uid)?.current ?? -Infinity;
-          if (preset && col.key === 'peakrating') return presetSummaries.get(a.uid)?.peak ?? -Infinity;
+          if (col.key === 'rating') return eloFor(a.uid) ?? -Infinity;
+          if (col.key === 'peakrating') return peakFor(a.uid) ?? -Infinity;
+          if (col.key === 'rankheld') return rankFor(a.uid)?.peakHeld ?? -Infinity;
           return col.get(a);
         };
         const cellHtml = (col, a) => {
+          if (col.key === 'rating') return rankEloHtml(eloFor(a.uid), rankFor(a.uid)?.rank);
+          if (col.key === 'peakrating') {
+            const date = preset ? presetSummaries.get(a.uid)?.peakDate :
+              tableRatingData?.snapshots[peakRatingSnapshot(a.uid)]?.[1];
+            return rankEloHtml(peakFor(a.uid), rankFor(a.uid)?.peak) +
+              (date ? '<div class="metric-sub">' + esc(fmtDate(date)) + '</div>' : '');
+          }
+          if (col.key === 'rankheld') return rankDays(rankFor(a.uid)?.peakHeld);
           if (!preset) return col.html(a);
           if (solo && col.key === 'name') return playerWithAvatar(a.uid, '?format=1v1');
-          const summary = presetSummaries.get(a.uid);
-          if (col.key === 'rating') return summary ? '<strong>' + summary.current + '</strong>' : '<span class="mut">–</span>';
-          if (col.key === 'peakrating') return summary ? summary.peak +
-            '<div class="metric-sub">' + esc(fmtDate(summary.peakDate)) + '</div>' : '<span class="mut">–</span>';
           if (!records.has(a.uid) && (col.key === 'record' || col.key === 'last')) return '<span class="mut">–</span>';
           return col.html(a);
         };
@@ -3186,7 +3377,7 @@
           if (state.sort === 'wins' && state.dir < 0) {
             return TBC.comparePlayersDefault(x, y, oneVOneAggregates);
           }
-          if (rankingByElo && state.sort === preset.sort && state.dir < 0) {
+          if (rankingByElo && state.sort === preset.sort && state.sort !== 'rankheld' && state.dir < 0) {
             return presetRank.get(x.uid) - presetRank.get(y.uid);
           }
           const vx = valueFor(col, x), vy = valueFor(col, y);
@@ -3233,13 +3424,6 @@
       if (preset) return;
       wireScopeFilter(root, state, () => {
         state.ratingSnapshot = null;
-        if (!ratingsAvailableForScope() && ratingColumnsVisible()) {
-          state.visible.delete('rating');
-          state.visible.delete('peakrating');
-          if (state.sort === 'rating' || state.sort === 'peakrating') {
-            state.sort = 'wins'; state.dir = -1;
-          }
-        }
         state.shown = 100;
         viewPlayers();
       });
@@ -3280,7 +3464,7 @@
           }
           button.setAttribute('aria-pressed', String(state.visible.has(key)));
           if (key === 'streak') $streakConfig.hidden = !state.visible.has('streak');
-          if (key === 'rating' || key === 'peakrating') {
+          if (RATING_COLUMNS.includes(key)) {
             $ratingConfig.hidden = !ratingColumnsVisible();
             if (ratingColumnsVisible()) enableRatings();
           }
@@ -4020,7 +4204,7 @@
       const params = new URLSearchParams(location.search);
       const view = seg[0] === 'rankings' ? (seg[1] || 'current') : (params.get('view') || '');
       const year = /^\d{4}$/.test(view) && ARCHIVE_YEARS.includes(Number(view)) ? Number(view) : null;
-      if (view && view !== 'best' && !year && !PLAYER_RANKING_PRESETS.has(view)) return viewNotFound();
+      if (view && view !== 'best' && view !== 'ranks' && !year && !PLAYER_RANKING_PRESETS.has(view)) return viewNotFound();
       if (legacyHash || seg[0] !== 'players') {
         if (view) params.set('view', view);
         const query = params.toString();
@@ -4028,6 +4212,7 @@
           (legacyHash ? '' : location.hash));
       }
       if (view === 'best') return viewBestPlayers();
+      if (view === 'ranks') return viewRanks();
       if (year) return viewYearRankings(year);
       return viewPlayers(view);
     }
