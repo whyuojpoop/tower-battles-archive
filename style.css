@@ -1815,7 +1815,18 @@ details.matches-details summary, details.results-details summary, details.entrie
 }
 .rank-distribution-plot circle { fill: var(--accent-ink); }
 .rank-distribution .small { margin: 12px 0 0; }
-.rank-podium { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+.rank-podium-grid {
+  grid-template-columns: repeat(3, minmax(0, 200px));
+  justify-content: center;
+  margin-top: 10px;
+}
+.rank-podium-grid .rank-podium-card h3 { font-size: 14px; }
+.rank-podium-grid .rank-podium-card .rank-tier-elo { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .rank-podium-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rank-podium-grid .rank-badge-large { width: 76px; height: 76px; }
+  .rank-podium-grid .rank-podium-card { padding: 10px 4px 12px; }
+}
 .player-name-row, .player-header-ranks { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .player-name-row { column-gap: 12px; }
 .player-header-ranks[hidden] { display: none; }

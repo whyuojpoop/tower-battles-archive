@@ -1034,8 +1034,15 @@
         const standings = history.latest;
         if (!standings.length) { body.textContent = 'No rated players in this format.'; return; }
         const sizes = rankSizes(standings.length);
-        const podium = ['Gold', 'Silver', 'Bronze'].map((name, index) =>
-          rankBadgeHtml({tier:VOID_TIER, place:index + 1}, '', name)).join('');
+        const podium = ['Gold', 'Silver', 'Bronze'].map((name, index) => {
+          const row = standings[index];
+          const color = ['#f4cb65', '#d3dce4', '#b87853'][index];
+          return '<article class="card rank-tier-card rank-podium-card" style="--rank-color:' + color + '">' +
+            rankBadgeHtml({tier:VOID_TIER, place:index + 1}, 'rank-badge-large', name) +
+            '<h3>' + name + ' · #' + (index + 1) + '</h3>' +
+            (row ? '<strong class="rank-tier-elo">' + esc(playerName(row.uid)) + '</strong>' +
+              '<span>' + num(row.current) + ' Elo</span>' : '') + '</article>';
+        }).join('');
         const bands = RANK_TIERS.map((tier, index) => {
           const count = sizes[index];
           const end = standings.length - sizes.slice(0, index).reduce((a, b) => a + b, 0);
@@ -1049,8 +1056,7 @@
             '<strong class="rank-tier-elo">' + elo + (count ? ' Elo' : '') + '</strong>' +
             '<span>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</span>' +
             '<span>' + num(count) + ' players · ' + formatPct(count / standings.length) + '</span>' +
-            (index === VOID_TIER ? '<div class="rank-podium" aria-label="Gold, silver and bronze for the top three">' +
-              podium + '</div>' : '') + '</article>';
+            '</article>';
         }).join('');
         const reigns = [...history.byPlayer.entries()].filter(([, series]) => series.at(-1).wasOne)
           .map(([uid, series]) => ({uid, days:series.at(-1).totalOne}))
@@ -1059,11 +1065,12 @@
         replaceAvatarHtml(body, '<p class="lede">' + num(standings.length) + ' rated players · ' +
           esc(fmtDate(data.snapshots.at(-1)[1])) + '</p>' +
           '<div class="rank-tier-grid">' + bands + '</div>' +
+          '<div class="rank-tier-grid rank-podium-grid" aria-label="Gold, silver and bronze for the top three">' +
+          podium + '</div>' +
           '<section class="card section rank-distribution"><h2>Elo distribution</h2>' + rankDistributionLine(standings) +
           '<p class="mut small">The top 20 are Void Sovereign. Recruit targets 70%, Phantom 7.5%, and Necrolord 2%. Warlord fills the remaining places. ' +
           'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap.</p></section>' +
-          '<section class="card section"><div class="section-head"><h2>Most time at #1</h2>' +
-          '<div class="section-links"><a href="' + playersHref(solo ? '1v1-rankheld' : 'rankheld') + '">All players by peak rank held →</a></div></div>' +
+          '<section class="card section"><div class="section-head"><h2>Most time at #1</h2></div>' +
           '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Total time at #1</th></tr></thead><tbody>' +
           reigns.map(row => '<tr><td>' + playerWithAvatar(row.uid, query) + '</td><td class="num">' +
             rankDays(row.days) + '</td></tr>').join('') + '</tbody></table></div>' +
