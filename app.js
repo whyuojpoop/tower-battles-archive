@@ -3062,8 +3062,9 @@
     render('players', pl.username + ' Tournament Record', html, (root) => {
       wireScopeFilter(root, playersState, () => {
         const url = new URL(location.href);
-        url.searchParams.set('format', playersState.ts);
-        url.searchParams.set('era', playersState.v);
+        if (playersState.ts === '1v1') url.searchParams.set('format', '1v1');
+        else url.searchParams.delete('format');
+        url.searchParams.delete('era');
         window.history.replaceState({}, '', url);
         viewPlayer(uid);
       });
@@ -3136,6 +3137,29 @@
         });
       });
 
+      const headerRanks = root.querySelector('#player-header-ranks');
+      Promise.all([loadRatingHistory(false), loadRatingHistory(true)]).then(([overallData, soloData]) => {
+        if (!headerRanks.isConnected) return;
+        const badges = [
+          ['Current', 'Overall', overallData],
+          ['Peak', 'Overall', overallData],
+          ['Current', '1v1', soloData],
+          ['Peak', '1v1', soloData],
+        ].map(([kind, scope, data]) => {
+          const ranked = playerRankAt(data, uid);
+          const rank = ranked && (kind === 'Current' ? ranked.rank : ranked.peak);
+          if (!rank) return '';
+          const caption = kind + ' ' + scope;
+          return '<span class="player-rank-badge">' +
+            rankBadgeHtml(rank, 'rank-badge-profile', caption + ' rank') +
+            '<span class="player-rank-badge-label">' + caption + '</span></span>';
+        }).join('');
+        if (badges) {
+          headerRanks.innerHTML = badges;
+          headerRanks.hidden = false;
+        }
+      }).catch(() => {});
+
       const ratingChart = root.querySelector('#player-rating-chart');
       loadRatingHistory(solo, playersState.v).then((data) => {
         if (!ratingChart.isConnected) return;
@@ -3150,11 +3174,6 @@
         const summary = ratingSummaryFromHistory(data, uid);
         const ranked = playerRankAt(data, uid);
         if (summary && ranked) {
-          const headerRanks = root.querySelector('#player-header-ranks');
-          const scopeLabel = solo ? '1v1' : 'Overall';
-          headerRanks.innerHTML = rankBadgeHtml(ranked.rank, 'rank-badge-profile', 'Current ' + scopeLabel + ' rank') +
-            rankBadgeHtml(ranked.peak, 'rank-badge-profile', 'Peak ' + scopeLabel + ' rank');
-          headerRanks.hidden = false;
           const rankPanel = root.querySelector('#player-ranks');
           rankPanel.hidden = false;
           rankPanel.innerHTML = '<div class="section-head"><h2>' + (solo ? '1v1 rank' : 'Overall rank') +
@@ -3199,21 +3218,18 @@
   };
 
   function scopeFilterHtml(state) {
-    return '<select id="fl-v">' +
-      '<option value="all"' + (state.v === 'all' ? ' selected' : '') + '>TBC1 + TBC2</option>' +
-      '<option value="tbc1"' + (state.v === 'tbc1' ? ' selected' : '') + '>TBC1 only</option>' +
-      '<option value="tbc2"' + (state.v === 'tbc2' ? ' selected' : '') + '>TBC2 only</option>' +
-      '</select>' +
-      '<select id="fl-ts">' +
+    return '<select id="fl-ts" aria-label="Team size">' +
       '<option value="all"' + (state.ts === 'all' ? ' selected' : '') + '>All team sizes</option>' +
-      ['1v1', '2v2', '3v3'].map((v) =>
-        '<option value="' + v + '"' + (state.ts === v ? ' selected' : '') + '>' + v + ' only</option>').join('') +
+      '<option value="1v1"' + (state.ts === '1v1' ? ' selected' : '') + '>1v1 only</option>' +
       '</select>';
   }
 
   function wireScopeFilter(root, state, onChange) {
-    root.querySelector('#fl-v').addEventListener('change', (e) => { state.v = e.target.value; onChange(); });
-    root.querySelector('#fl-ts').addEventListener('change', (e) => { state.ts = e.target.value; onChange(); });
+    root.querySelector('#fl-ts').addEventListener('change', (e) => {
+      state.ts = e.target.value;
+      state.v = 'all';
+      onChange();
+    });
   }
 
   function streakValue(a) {
@@ -4265,10 +4281,8 @@
       if (uid == null || !TBC.players.has(uid)) return viewNotFound();
       replaceLegacyHash(legacyHash, playerHref(uid));
       const params = new URLSearchParams(location.search);
-      if (['all','1v1','2v2','3v3'].includes(params.get('format'))) {
-        playersState.ts = params.get('format');
-        playersState.v = ['tbc1','tbc2'].includes(params.get('era')) ? params.get('era') : 'all';
-      }
+      playersState.ts = params.get('format') === '1v1' ? '1v1' : 'all';
+      playersState.v = 'all';
       return viewPlayer(uid);
     }
     if (seg[0] === 'ranks') {

@@ -1829,6 +1829,9 @@ details.matches-details summary, details.results-details summary, details.entrie
 .player-name-row, .player-header-ranks { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .player-name-row { column-gap: 12px; }
 .player-header-ranks[hidden] { display: none; }
+.player-header-ranks { gap: 6px 10px; }
+.player-rank-badge { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.player-rank-badge-label { color: var(--ink-2); font-size: 10px; line-height: 1.15; text-align: center; white-space: nowrap; }
 .rank-badge-profile { width: clamp(50px, 8vw, 70px); height: clamp(50px, 8vw, 70px); }
 .player-rank-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 12px 0 0; }
 .player-rank-stats dt { font-size: 12px; color: var(--ink-2); }
