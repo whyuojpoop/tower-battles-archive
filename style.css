@@ -1601,6 +1601,111 @@ details.matches-details summary, details.results-details summary, details.entrie
   #best-plot .rating-axis-label { font-size: 18px; }
 }
 
+.elo-playback-toggle { margin: 0 0 12px; }
+.elo-playback {
+  margin-bottom: 16px;
+  scroll-margin-top: 96px;
+  padding: 14px 14px 12px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+.elo-playback[hidden] { display: none; }
+.elo-playback-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 0 3px;
+}
+.elo-playback-head h2 { margin: 0; }
+.elo-playback-head time {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.elo-playback-stage {
+  position: relative;
+  overflow: hidden;
+  height: clamp(310px, 43vw, 430px);
+}
+.elo-playback-stage canvas, .elo-playback-labels {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.elo-playback-labels { pointer-events: none; }
+.elo-playback-player {
+  position: absolute;
+  right: 5px;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink);
+  pointer-events: auto;
+  animation: elo-playback-enter 180ms ease-out;
+}
+.elo-playback-player .player-ident { min-width: 0; gap: 5px; }
+.elo-playback-player .player-ident a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+.elo-playback-player .avatar {
+  width: 22px;
+  height: 22px;
+  outline: 1px solid var(--playback-color);
+  outline-offset: -1px;
+}
+.elo-playback-player strong {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+@keyframes elo-playback-enter { from { opacity: 0; } to { opacity: 1; } }
+.elo-playback-controls, .elo-playback-seek {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+.elo-playback-controls label { color: var(--ink-2); }
+.elo-playback-controls select {
+  margin-left: 4px;
+  padding: 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.elo-playback-controls .elo-playback-play {
+  min-width: 72px;
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+  font-weight: 600;
+}
+.elo-playback-seek { margin: 9px 0 7px; color: var(--ink-2); }
+.elo-playback-seek input {
+  flex: 1 1 110px;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+@media (max-width: 600px) {
+  .elo-playback { padding: 10px 8px; scroll-margin-top: 138px; }
+  .elo-playback-player { font-size: 11px; gap: 4px; }
+  .elo-playback-player .avatar { width: 19px; height: 19px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .elo-playback-player { animation: none; }
+}
+
 /* ---------- rankings & methodology ---------- */
 .card-head {
   display: flex;

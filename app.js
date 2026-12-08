@@ -603,6 +603,8 @@
 
   /* ================= views ================= */
 
+  let closeEloPlayback = null;
+
   function setNav(key) {
     document.querySelectorAll('#site-nav a').forEach((a) => {
       a.classList.toggle('active', a.getAttribute('data-nav') === key);
@@ -610,6 +612,8 @@
   }
 
   function render(key, title, html, wire, fullTitleOverride) {
+    closeEloPlayback?.();
+    closeEloPlayback = null;
     setNav(key);
     document.title = fullTitleOverride || ((title ? title + ' — ' : '') + 'Tower Battles Tournament Archive');
     const currentUrl = location.origin + location.pathname;
@@ -1230,7 +1234,356 @@
         .map(track => bestLiveRow(track,t,i+1)).sort((a,b)=>bestOrder(a,b,byCurrent));
     }
     const pad = Math.max(15, (high-low)/12);
-    return {series, leadersAt, low:Math.floor((low-pad)/10)*10, high:Math.ceil((high+pad)/10)*10};
+    return {series, intervals, leadersAt, low:Math.floor((low-pad)/10)*10, high:Math.ceil((high+pad)/10)*10};
+  }
+
+  // Leave the end of each interval for the model adjustment at the next snapshot.
+  // This turns the static chart's vertical adjustment into a continuous move.
+  const PLAYBACK_MATCH_PORTION = 0.88;
+
+  function playbackPhase(fraction) {
+    return fraction <= PLAYBACK_MATCH_PORTION
+      ? fraction / PLAYBACK_MATCH_PORTION
+      : 1 + (fraction - PLAYBACK_MATCH_PORTION) / (1 - PLAYBACK_MATCH_PORTION);
+  }
+
+  function playbackFraction(phase) {
+    return phase <= 1
+      ? phase * PLAYBACK_MATCH_PORTION
+      : PLAYBACK_MATCH_PORTION + (phase - 1) * (1 - PLAYBACK_MATCH_PORTION);
+  }
+
+  function playbackTraces(history, days) {
+    const byPlayer = new Map();
+    history.intervals.forEach((tracks, index) => {
+      const start = days[index], duration = days[index + 1] - start;
+      for (const track of tracks) {
+        const uid = track.result.uid;
+        if (!byPlayer.has(uid)) byPlayer.set(uid, []);
+        const segments = byPlayer.get(uid);
+        for (const [first, last] of track.spans) {
+          const points = [bestTrackPoint(track, first),
+            ...track.points.filter(point => point.t > first && point.t < last),
+            bestTrackPoint(track, last)].map(point => ({
+            day: start + duration * playbackFraction(point.t), rating: point.current,
+          }));
+          segments.push(points);
+        }
+      }
+    });
+    return byPlayer;
+  }
+
+  function playbackLabels(rows, toY, upper, lower, gap) {
+    const labels = rows.map(row => ({row, y:toY(row.current)}))
+      .sort((a, b) => a.y - b.y);
+    let edge = upper;
+    for (const label of labels) {
+      label.y = Math.max(edge, label.y);
+      edge = label.y + gap;
+    }
+    edge = lower;
+    for (let i = labels.length - 1; i >= 0; i--) {
+      labels[i].y = Math.min(edge, labels[i].y);
+      edge = labels[i].y - gap;
+    }
+    return labels;
+  }
+
+  function mountEloPlayback(panel, button, options) {
+    const {days: snapshotDays, start, dayMs, solo, onInspect} = options;
+    // A small offset keeps separate snapshots on the same day ordered.
+    const days = [];
+    for (const day of snapshotDays) days.push(Math.max(day, (days.at(-1) ?? -1) + 0.001));
+    const lastDay = days.at(-1);
+    // Give short gaps room for their matches and spend less time on long gaps.
+    const timeline = [0];
+    for (let i = 1; i < days.length; i++) {
+      timeline.push(timeline[i - 1] + 5 + Math.sqrt(days[i] - days[i - 1]));
+    }
+    const fullDuration = timeline.at(-1);
+    const canvas = panel.querySelector('canvas'), stage = canvas.parentElement;
+    const pen = canvas.getContext('2d');
+    const labels = panel.querySelector('.elo-playback-labels');
+    const clock = panel.querySelector('time'), message = panel.querySelector('.elo-playback-message');
+    const play = panel.querySelector('[data-play]');
+    const seek = panel.querySelector('[data-seek]');
+    const speed = panel.querySelector('[data-speed]');
+    const dateFormat = new Intl.DateTimeFormat('en-US', {
+      month:'short', day:'numeric', year:'numeric', timeZone:'UTC',
+    });
+    const tickFormat = new Intl.DateTimeFormat('en-US', {month:'short', year:'2-digit', timeZone:'UTC'});
+    const detailFormat = new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric', timeZone:'UTC'});
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const chips = new Map();
+    let history, traces, camera, frame = 0, lastFrame = 0;
+    let rangeStart = 0, rangeEnd = fullDuration, elapsed = 0, cursor = 0, playing = false;
+    let width = 0, height = 0, colors;
+
+    function startOfInterval(values, value) {
+      let low = 0, high = values.length - 1;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (values[mid] <= value) low = mid;
+        else high = mid - 1;
+      }
+      return low;
+    }
+
+    function interpolateAt(value, domain, points) {
+      const index = startOfInterval(domain, value);
+      if (index === domain.length - 1) return points[index];
+      const fraction = (value - domain[index]) / (domain[index + 1] - domain[index]);
+      return points[index] + (points[index + 1] - points[index]) * fraction;
+    }
+
+    function positionAt(day) {
+      const index = startOfInterval(days, day);
+      const gap = days[index + 1] - days[index];
+      return {index, phase: gap > 0 ? playbackPhase((day - days[index]) / gap) : 0};
+    }
+
+    function updateSize() {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      width = stage.clientWidth;
+      height = stage.clientHeight;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      if (!pen) return;
+      pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const style = getComputedStyle(panel);
+      colors = {grid:style.getPropertyValue('--hairline').trim(),
+        text:style.getPropertyValue('--ink-2').trim(), marker:style.getPropertyValue('--muted').trim()};
+      draw(0);
+    }
+
+    function traceLine(uid, x, y, leftDay) {
+      const segments = traces.get(uid) || [];
+      pen.beginPath();
+      for (let j = segments.length - 1; j >= 0; j--) {
+        const points = segments[j];
+        if (points[0].day > cursor) continue;
+        if (points.at(-1).day < leftDay) break;
+        pen.moveTo(x(points[0].day), y(points[0].rating));
+        for (let i = 1; i < points.length; i++) {
+          const a = points[i - 1], b = points[i];
+          if (b.day > cursor) {
+            const fraction = (cursor - a.day) / (b.day - a.day);
+            pen.lineTo(x(cursor), y(a.rating + fraction * (b.rating - a.rating)));
+            break;
+          }
+          pen.lineTo(x(b.day), y(b.rating));
+        }
+      }
+      pen.stroke();
+    }
+
+    function draw(delta) {
+      if (panel.hidden || !history || !pen || !width || !height) return;
+      cursor = interpolateAt(elapsed, timeline, days);
+      const {index, phase} = positionAt(cursor);
+      const leaders = history.leadersAt(index, phase);
+      const narrow = width < 560, left = narrow ? 38 : 50, right = width - Math.min(narrow ? 153 : 244, width * 0.41);
+      const top = 24, bottom = height - 34, gap = narrow ? 25 : 29;
+      const capacity = Math.floor((bottom - top - 20) / gap) + 1;
+      const named = leaders.slice(0, capacity);
+      const tracesToDraw = leaders.slice(0, capacity * 3);
+      const minimum = Math.min(...named.map(row => row.current));
+      const maximum = Math.max(...named.map(row => row.current));
+      const midpoint = named.length ? (minimum + maximum) / 2 : (history.low + history.high) / 2;
+      const radius = named.length ? Math.max(40, (maximum - minimum) * 0.65 + 10) : (history.high - history.low) / 2;
+      const recent = days[Math.max(0, index - 8)];
+      const upcoming = days[Math.min(days.length - 1, index + 3)];
+      const lowerSpan = Math.min(Math.max(7, lastDay), narrow ? 75 : 120);
+      const upperSpan = Math.min(Math.max(7, lastDay), narrow ? 500 : 700);
+      const span = Math.min(upperSpan, Math.max(lowerSpan, (upcoming - recent) * 0.85));
+      const next = {low:midpoint - radius, high:midpoint + radius, span};
+      if (!camera || !delta) camera = next;
+      else {
+        const ease = 1 - Math.exp(-delta / 260);
+        camera.low = Math.min(camera.low + (next.low - camera.low) * ease, minimum - 8);
+        camera.high = Math.max(camera.high + (next.high - camera.high) * ease, maximum + 8);
+        camera.span += (next.span - camera.span) * ease;
+      }
+      const leftDay = cursor - camera.span;
+      const x = day => right + (day - cursor) / camera.span * (right - left);
+      const y = value => bottom - (value - camera.low) / (camera.high - camera.low) * (bottom - top);
+      const date = dateFormat.format(start + cursor * dayMs);
+      if (clock.textContent !== date) {
+        clock.textContent = date;
+        clock.dateTime = new Date(start + cursor * dayMs).toISOString().slice(0, 10);
+        seek.setAttribute('aria-valuetext', date);
+      }
+      seek.value = Math.round(10000 * (elapsed - rangeStart) / (rangeEnd - rangeStart || 1));
+      message.textContent = leaders.length > capacity ? 'Names shown for the first ' + capacity + ' of ' +
+        num(leaders.length) + ' players. Open standings to see the full list.' :
+        'Elo moves between tournament snapshots are interpolated for playback.';
+
+      pen.clearRect(0, 0, width, height);
+      pen.font = (narrow ? '10' : '11') + 'px system-ui, sans-serif';
+      pen.textBaseline = 'middle';
+      pen.textAlign = 'right';
+      pen.lineWidth = 1;
+      pen.fillStyle = colors.text;
+      pen.strokeStyle = colors.grid;
+      const roughStep = (camera.high - camera.low) / 5;
+      const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+      const tickStep = ([1, 2, 2.5, 5, 10].find(step => step * magnitude >= roughStep)) * magnitude;
+      for (let value = Math.ceil(camera.low / tickStep) * tickStep; value <= camera.high; value += tickStep) {
+        const py = y(value);
+        pen.beginPath();
+        pen.moveTo(left, py);
+        pen.lineTo(right, py);
+        pen.stroke();
+        pen.fillText(Math.round(value), left - 7, py);
+      }
+      const ticks = narrow ? 2 : 4;
+      for (let i = 0; i <= ticks; i++) {
+        const day = leftDay + camera.span * i / ticks;
+        if (day < 0) continue;
+        const px = x(day);
+        pen.beginPath();
+        pen.moveTo(px, top);
+        pen.lineTo(px, bottom);
+        pen.stroke();
+        pen.textAlign = i === 0 ? 'left' : i === ticks ? 'right' : 'center';
+        pen.fillText((camera.span < 80 ? detailFormat : tickFormat).format(start + day * dayMs), px, bottom + 18);
+      }
+      pen.strokeStyle = colors.marker;
+      pen.beginPath();
+      pen.moveTo(right, top - 6);
+      pen.lineTo(right, bottom);
+      pen.stroke();
+
+      pen.save();
+      pen.beginPath();
+      pen.rect(left, top, right - left + 1, bottom - top);
+      pen.clip();
+      pen.lineCap = 'round';
+      pen.lineJoin = 'round';
+      for (let rank = tracesToDraw.length - 1; rank >= 0; rank--) {
+        const row = tracesToDraw[rank];
+        pen.strokeStyle = history.series.get(row.uid).color;
+        pen.globalAlpha = rank < capacity ? 0.95 : 0.22;
+        pen.lineWidth = rank < capacity ? 2 : 1;
+        traceLine(row.uid, x, y, leftDay);
+      }
+      pen.restore();
+
+      const active = new Set(named.map(row => row.uid));
+      for (const [uid, chip] of chips) {
+        if (!active.has(uid)) {
+          chip.element.remove();
+          chips.delete(uid);
+        }
+      }
+      for (const {row, y:labelY} of playbackLabels(named, y, top + 9, bottom - 11, gap)) {
+        const color = history.series.get(row.uid).color, pin = y(row.current);
+        pen.strokeStyle = color;
+        pen.fillStyle = color;
+        pen.lineWidth = 1.3;
+        pen.beginPath();
+        pen.moveTo(right, pin);
+        pen.lineTo(right + 9, labelY);
+        pen.stroke();
+        pen.beginPath();
+        pen.arc(right, pin, 2.6, 0, 2 * Math.PI);
+        pen.fill();
+        if (!chips.has(row.uid)) {
+          const element = document.createElement('div');
+          element.className = 'elo-playback-player';
+          element.innerHTML = playerWithAvatar(row.uid, solo ? '?format=1v1' : '?format=all') + '<strong></strong>';
+          labels.appendChild(element);
+          wireAvatars(element);
+          chips.set(row.uid, {element, rating:element.querySelector('strong')});
+        }
+        const chip = chips.get(row.uid);
+        chip.element.style.setProperty('--playback-color', color);
+        chip.element.style.left = (right + 10) + 'px';
+        chip.element.style.top = labelY + 'px';
+        const rating = String(Math.round(row.current));
+        if (chip.rating.textContent !== rating) chip.rating.textContent = rating;
+      }
+    }
+
+    function setPlaying(value) {
+      playing = value;
+      cancelAnimationFrame(frame);
+      lastFrame = 0;
+      play.textContent = value ? 'Pause' : elapsed >= rangeEnd ? 'Replay' : 'Play';
+      if (value) frame = requestAnimationFrame(tick);
+    }
+
+    function tick(now) {
+      const delta = lastFrame ? Math.min(now - lastFrame, 80) : 0;
+      lastFrame = now;
+      const length = rangeEnd - rangeStart;
+      const duration = Math.max(9000, 65000 * Math.sqrt(length / fullDuration));
+      elapsed = Math.min(rangeEnd, elapsed + delta * length * Number(speed.value) / duration);
+      draw(delta);
+      if (elapsed >= rangeEnd) setPlaying(false);
+      else frame = requestAnimationFrame(tick);
+    }
+
+    function seekTo(time) {
+      elapsed = Math.min(rangeEnd, Math.max(rangeStart, time));
+      setPlaying(false);
+      draw(0);
+    }
+
+    const jump = day => seekTo(interpolateAt(day, days, timeline));
+    play.onclick = () => {
+      if (!playing && elapsed >= rangeEnd) seekTo(rangeStart);
+      setPlaying(!playing);
+    };
+    panel.querySelector('[data-restart]').onclick = () => {
+      seekTo(rangeStart);
+      if (!motion.matches) setPlaying(true);
+    };
+    panel.querySelector('[data-inspect]').onclick = () => {
+      setPlaying(false);
+      const {index, phase} = positionAt(cursor);
+      if (phase > 1) onInspect(index + 1, 0);
+      else onInspect(index, phase);
+    };
+    seek.oninput = () => seekTo(rangeStart + Number(seek.value) / 10000 * (rangeEnd - rangeStart));
+
+    const resize = new ResizeObserver(updateSize);
+    resize.observe(stage);
+    const theme = new MutationObserver(updateSize);
+    theme.observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+    return {
+      range(first, last) {
+        rangeStart = interpolateAt(first, days, timeline);
+        rangeEnd = interpolateAt(last, days, timeline);
+        elapsed = Math.min(rangeEnd, Math.max(rangeStart, elapsed));
+        if (elapsed >= rangeEnd) setPlaying(false);
+        draw(0);
+      },
+      data(value) {
+        history = value;
+        traces = playbackTraces(value, days);
+        draw(0);
+      },
+      show(day, autoplay) {
+        panel.hidden = false;
+        button.textContent = 'Hide playback';
+        button.setAttribute('aria-expanded', 'true');
+        jump(day);
+        updateSize();
+        if (autoplay && !motion.matches && elapsed < rangeEnd) setPlaying(true);
+      },
+      dispose() {
+        setPlaying(false);
+        resize.disconnect();
+        theme.disconnect();
+        panel.hidden = true;
+        button.textContent = 'Play history';
+        button.setAttribute('aria-expanded', 'false');
+        labels.replaceChildren();
+      },
+      jump,
+    };
   }
 
   function viewBestPlayers() {
@@ -1257,6 +1610,18 @@
       'Dashed lines show the adjustment to the recorded tournament rating. ' +
       'Hover over a match to see its Elo change. Scroll over a line to zoom in time and Elo. Drag to pan in either direction, or click to inspect the standings. ' +
       'Use the arrow keys to move between tournaments.</p></div>' +
+      '<button type="button" class="btn elo-playback-toggle" id="best-playback-button" aria-expanded="false" ' +
+      'aria-controls="best-playback-panel" disabled>Play history</button>' +
+      '<section id="best-playback-panel" class="elo-playback" aria-labelledby="best-playback-title" hidden>' +
+      '<header class="elo-playback-head"><h2 id="best-playback-title">Elo history playback</h2><time></time></header>' +
+      '<div class="elo-playback-stage"><canvas aria-hidden="true"></canvas><div class="elo-playback-labels"></div></div>' +
+      '<div class="elo-playback-controls"><button type="button" class="btn elo-playback-play" data-play>Play</button>' +
+      '<button type="button" class="btn" data-restart>Restart</button>' +
+      '<label>Speed <select data-speed><option value="0.5">½×</option><option value="1" selected>1×</option>' +
+      '<option value="2">2×</option><option value="4">4×</option></select></label>' +
+      '<button type="button" class="btn" data-inspect>Open standings</button></div>' +
+      '<label class="elo-playback-seek">Timeline <input type="range" min="0" max="10000" value="0" step="1" data-seek></label>' +
+      '<p class="elo-playback-message rating-chart-note"></p></section>' +
       '<div class="best-date-controls"><button class="btn" id="best-prev" disabled>Previous</button>' +
       '<output id="best-date" aria-live="polite">Loading ratings…</output>' +
       '<button class="btn" id="best-next" disabled>Next</button></div><div id="best-list" class="tbl-wrap"></div></div>';
@@ -1284,7 +1649,7 @@
         const extent = Math.max(1, days.at(-1)), minSpan = Math.min(7, extent);
         const plot = get('plot'), lines = get('lines'), tip = get('tip');
         const left = 52, width = 823, top = 12, height = 234;
-        let from = 0, span = extent, drag = null, historyLines;
+        let from = 0, span = extent, drag = null, historyLines, playback;
         let ratingHigh, ratingSpan;
         let index = Math.max(0, data.snapshots.findLastIndex(s => s[1] <= (params.get('date') || '9999')));
         const savedPart = Number(params.get('at'));
@@ -1311,7 +1676,8 @@
         }
         function setParam(key, value) {
           const url = new URL(location.href);
-          url.searchParams.set(key, value);
+          if (value == null) url.searchParams.delete(key);
+          else url.searchParams.set(key, value);
           history.replaceState(history.state, '', url);
         }
         function drawMarker() {
@@ -1342,6 +1708,7 @@
           drawMarker();
         }
         function setView(first, size, upperRating = ratingHigh) {
+          const previousFrom = from, previousSpan = span;
           span = clamp(size, minSpan, extent);
           from = clamp(first, 0, extent - span);
           tip.hidden = true;
@@ -1370,6 +1737,7 @@
           get('in').disabled = span <= minSpan;
           get('out').disabled = get('reset').disabled = span >= extent;
           drawMarker();
+          if (from !== previousFrom || span !== previousSpan) playback?.range(from, from + span);
         }
         function zoom(factor, anchor = {x:0.5, y:0.5}) {
           const size = clamp(span * factor, minSpan, extent);
@@ -1387,6 +1755,7 @@
           else url.searchParams.delete('at');
           history.replaceState(history.state, '', url);
           drawStandings();
+          playback?.jump(days[index] + ((days[index + 1] ?? days[index]) - days[index]) * playbackFraction(progress));
         }
         function updateLines() {
           historyLines = bestHistorySeries(rankings, days, limit, matches, byCurrent);
@@ -1396,7 +1765,37 @@
             'stroke-dasharray="3 3" style="stroke:' + line.color + '" d="' + line.adjustments + '"/>' : '')).join('');
           setView(from, span);
           drawStandings();
+          playback?.data(historyLines);
         }
+        const playbackButton = get('playback-button'), playbackPanel = get('playback-panel');
+        function openPlayback(day, autoplay) {
+          playback = mountEloPlayback(playbackPanel, playbackButton, {
+            days, start, dayMs, solo,
+            onInspect: (i, t) => {
+              select(i, true, Math.min(t, 0.999999));
+              get('date').scrollIntoView({block:'nearest'});
+            },
+          });
+          closeEloPlayback = () => {
+            playback.dispose();
+            playback = null;
+          };
+          playback.range(from, from + span);
+          playback.data(historyLines);
+          playback.show(day, autoplay);
+        }
+        playbackButton.disabled = days.length < 2;
+        playbackButton.onclick = () => {
+          if (playback) {
+            closeEloPlayback();
+            closeEloPlayback = null;
+            setParam('playback', null);
+          } else {
+            setParam('playback', '1');
+            openPlayback(from, true);
+            playbackPanel.scrollIntoView({block:'start'});
+          }
+        };
         input.oninput = () => {
           if (!input.validity.valid || !input.value || limit === input.valueAsNumber) return;
           limit = input.valueAsNumber;
@@ -1484,6 +1883,9 @@
         plot.onlostpointercapture = plot.onpointercancel = () => { drag = null; };
         plot.onpointerleave = () => { tip.hidden = true; };
         updateLines();
+        if (!playbackButton.disabled && params.get('playback') === '1') {
+          openPlayback(params.has('date') ? days[index] : from, false);
+        }
       }).catch(() => { if (get('date')) get('date').textContent = 'Could not load rating history.'; });
     });
   }
