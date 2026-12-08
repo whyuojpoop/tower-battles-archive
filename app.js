@@ -3392,7 +3392,7 @@
       slug: '2024-01-06-champions-tournament-1v1-session-a',
       original: ['FloppyF1sh defeated TastyAstral 2–1 in Round 2, Match 3, and received the tournament title.'],
       edited: ['The match is recorded as a TastyAstral win. The game score is unknown. TastyAstral, FloppyF1sh, and aimless each finish 2–1, and FloppyF1sh remains the listed champion.'],
-      reason: 'The site owner reported that TastyAstral won the match. The score and tournament tiebreak were unconfirmed.',
+      reason: 'The site owner says TastyAstral won the original match, was required to replay it without a clear explanation, and lost the rematch. Because the site owner considers the rematch unfair, this archive credits TastyAstral with the original win.',
     },
     {
       slug: '2022-12-17-hunters-and-gatherers-2v2-session-b',
