@@ -930,7 +930,8 @@
     const podium = place ? ['', ' gold', ' silver', ' bronze'][place] || '' : '';
     const name = tier.name + (place ? ' #' + place : '');
     const filename = tier.key + (place ? '-' + place : '') + '.png';
-    const src = SITE_ROOT + 'assets/ranks/' + filename;
+    const version = rank.tier === VOID_TIER && place >= 1 && place <= 3 ? '?v=2' : '';
+    const src = SITE_ROOT + 'assets/ranks/' + filename + version;
     const label = (context ? context + ' · ' : '') + name;
     return '<a class="rank-badge ' + extraClass + '" href="' + src + '" aria-haspopup="dialog" data-rank-preview="' +
       esc(label) + '" aria-label="Enlarge ' + esc(label) + '" title="' + esc(label) + '"><img class="rank-crest ' + tier.key + podium +
