@@ -1820,7 +1820,6 @@ details.matches-details summary, details.results-details summary, details.entrie
   justify-content: center;
   margin-top: 10px;
 }
-.rank-podium-grid .rank-podium-card h3 { font-size: 14px; }
 .rank-podium-grid .rank-podium-card .rank-tier-elo { overflow-wrap: anywhere; }
 @media (max-width: 560px) {
   .rank-podium-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

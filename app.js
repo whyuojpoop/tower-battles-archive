@@ -1039,7 +1039,6 @@
           const color = ['#f4cb65', '#d3dce4', '#b87853'][index];
           return '<article class="card rank-tier-card rank-podium-card" style="--rank-color:' + color + '">' +
             rankBadgeHtml({tier:VOID_TIER, place:index + 1}, 'rank-badge-large', name) +
-            '<h3>' + name + ' · #' + (index + 1) + '</h3>' +
             (row ? '<strong class="rank-tier-elo">' + esc(playerName(row.uid)) + '</strong>' +
               '<span>' + num(row.current) + ' Elo</span>' : '') + '</article>';
         }).join('');
