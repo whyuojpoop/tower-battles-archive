@@ -604,6 +604,7 @@
   /* ================= views ================= */
 
   let closeEloPlayback = null;
+  let rankPreviewDialog;
 
   function setNav(key) {
     document.querySelectorAll('#site-nav a').forEach((a) => {
@@ -614,6 +615,7 @@
   function render(key, title, html, wire, fullTitleOverride) {
     closeEloPlayback?.();
     closeEloPlayback = null;
+    if (rankPreviewDialog?.open) rankPreviewDialog.close();
     setNav(key);
     document.title = fullTitleOverride || ((title ? title + ' — ' : '') + 'Tower Battles Tournament Archive');
     const currentUrl = location.origin + location.pathname;
@@ -929,10 +931,38 @@
     const name = tier.name + (place ? ' #' + place : '');
     const filename = tier.key + (place ? '-' + place : '') + '.png';
     const src = SITE_ROOT + 'assets/ranks/' + filename;
-    const label = (context ? context + ' · ' : '') + name + ' · Download PNG';
-    return '<a class="rank-badge ' + extraClass + '" href="' + src + '" download="' + filename +
-      '" aria-label="' + esc(label) + '" title="' + esc(label) + '"><img class="rank-crest ' + tier.key + podium +
+    const label = (context ? context + ' · ' : '') + name;
+    return '<a class="rank-badge ' + extraClass + '" href="' + src + '" aria-haspopup="dialog" data-rank-preview="' +
+      esc(label) + '" aria-label="Enlarge ' + esc(label) + '" title="' + esc(label) + '"><img class="rank-crest ' + tier.key + podium +
       '" src="' + src + '" width="256" height="256" alt="" loading="lazy" decoding="async"></a>';
+  }
+
+  function openRankPreview(link) {
+    // Older browsers without <dialog> keep the plain image link behavior.
+    if (typeof HTMLDialogElement === 'undefined') {
+      window.open(link.href, '_blank', 'noopener');
+      return;
+    }
+    if (!rankPreviewDialog) {
+      rankPreviewDialog = document.createElement('dialog');
+      rankPreviewDialog.className = 'rank-preview';
+      rankPreviewDialog.setAttribute('aria-labelledby', 'rank-preview-title');
+      rankPreviewDialog.innerHTML = '<div class="rank-preview-content">' +
+        '<div class="rank-preview-header"><h2 id="rank-preview-title"></h2>' +
+        '<button type="button" class="btn" aria-label="Close badge preview" autofocus>×</button></div>' +
+        '<img alt=""></div>';
+      rankPreviewDialog.querySelector('button').onclick = () => rankPreviewDialog.close();
+      rankPreviewDialog.addEventListener('click', event => {
+        if (event.target === rankPreviewDialog) rankPreviewDialog.close();
+      });
+      document.body.appendChild(rankPreviewDialog);
+    }
+    const label = link.dataset.rankPreview;
+    const image = rankPreviewDialog.querySelector('img');
+    rankPreviewDialog.querySelector('h2').textContent = label;
+    image.alt = label;
+    image.src = link.href;
+    rankPreviewDialog.showModal();
   }
 
   function rankEloHtml(elo, rank) {
@@ -4279,6 +4309,11 @@
         event.shiftKey || event.altKey) return;
     const link = event.target.closest('a[href]');
     if (!link || link.target || link.hasAttribute('download')) return;
+    if (link.hasAttribute('data-rank-preview')) {
+      event.preventDefault();
+      openRankPreview(link);
+      return;
+    }
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin || !url.pathname.startsWith(SITE_ROOT)) return;
     event.preventDefault();
