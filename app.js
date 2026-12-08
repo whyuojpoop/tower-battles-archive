@@ -1617,7 +1617,8 @@
       '<div class="elo-playback-stage"><canvas aria-hidden="true"></canvas><div class="elo-playback-labels"></div></div>' +
       '<div class="elo-playback-controls"><button type="button" class="btn elo-playback-play" data-play>Play</button>' +
       '<button type="button" class="btn" data-restart>Restart</button>' +
-      '<label>Speed <select data-speed><option value="0.5">½×</option><option value="1" selected>1×</option>' +
+      '<label>Speed <select data-speed><option value="0.25">¼×</option><option value="0.5">½×</option>' +
+      '<option value="1" selected>1×</option>' +
       '<option value="2">2×</option><option value="4">4×</option></select></label>' +
       '<button type="button" class="btn" data-inspect>Open standings</button></div>' +
       '<label class="elo-playback-seek">Timeline <input type="range" min="0" max="10000" value="0" step="1" data-seek></label>' +
