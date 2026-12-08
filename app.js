@@ -1316,7 +1316,7 @@
   }
 
   function mountEloPlayback(panel, button, options) {
-    const {days: snapshotDays, start, dayMs, data, matches, onInspect} = options;
+    const {days: snapshotDays, firstDay = 0, start, dayMs, data, matches, onInspect} = options;
     // A small offset keeps separate snapshots on the same day ordered.
     const days = [];
     for (const day of snapshotDays) days.push(Math.max(day, (days.at(-1) ?? -1) + 0.001));
@@ -1327,6 +1327,11 @@
       timeline.push(timeline[i - 1] + 5 + Math.sqrt(days[i] - days[i - 1]));
     }
     const fullDuration = timeline.at(-1);
+    // Opening a zoomed chart can start later, then the replay runs to the
+    // final tournament. Panning or zooming the main chart does not move it.
+    const rangeStart = interpolateAt(firstDay, days, timeline);
+    const length = fullDuration - rangeStart;
+    const duration = Math.max(9000, 65000 * Math.sqrt(length / fullDuration));
     const canvas = panel.querySelector('canvas'), stage = canvas.parentElement;
     const pen = canvas.getContext('2d');
     const labels = panel.querySelector('.elo-playback-labels');
@@ -1342,7 +1347,7 @@
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const chips = new Map(), traces = new Map();
     let history, camera, frame = 0, lastFrame = 0;
-    let rangeStart = 0, rangeEnd = fullDuration, elapsed = 0, cursor = 0, playing = false;
+    let elapsed = rangeStart, cursor = 0, playing = false;
     let width = 0, height = 0, colors;
 
     function startOfInterval(values, value) {
@@ -1422,7 +1427,7 @@
         clock.dateTime = new Date(start + cursor * dayMs).toISOString().slice(0, 10);
         seek.setAttribute('aria-valuetext', date);
       }
-      seek.value = Math.round(10000 * (elapsed - rangeStart) / (rangeEnd - rangeStart || 1));
+      seek.value = Math.round(10000 * (elapsed - rangeStart) / length);
       message.textContent = leaders.length > capacity ? 'Names shown for the first ' + capacity + ' of ' +
         num(leaders.length) + ' players. Open standings to see the full list.' :
         'Elo moves between tournament snapshots are interpolated for playback.';
@@ -1524,30 +1529,28 @@
       playing = value;
       cancelAnimationFrame(frame);
       lastFrame = 0;
-      play.textContent = value ? 'Pause' : elapsed >= rangeEnd ? 'Replay' : 'Play';
+      play.textContent = value ? 'Pause' : elapsed >= fullDuration ? 'Replay' : 'Play';
       if (value) frame = requestAnimationFrame(tick);
     }
 
     function tick(now) {
       const delta = lastFrame ? Math.min(now - lastFrame, 80) : 0;
       lastFrame = now;
-      const length = rangeEnd - rangeStart;
-      const duration = Math.max(9000, 65000 * Math.sqrt(length / fullDuration));
-      elapsed = Math.min(rangeEnd, elapsed + delta * length * Number(speed.value) / duration);
+      elapsed = Math.min(fullDuration, elapsed + delta * length * Number(speed.value) / duration);
       draw(delta);
-      if (elapsed >= rangeEnd) setPlaying(false);
+      if (elapsed >= fullDuration) setPlaying(false);
       else frame = requestAnimationFrame(tick);
     }
 
     function seekTo(time) {
-      elapsed = Math.min(rangeEnd, Math.max(rangeStart, time));
+      elapsed = Math.min(fullDuration, Math.max(rangeStart, time));
       setPlaying(false);
       draw(0);
     }
 
     const jump = day => seekTo(interpolateAt(day, days, timeline));
     play.onclick = () => {
-      if (!playing && elapsed >= rangeEnd) seekTo(rangeStart);
+      if (!playing && elapsed >= fullDuration) seekTo(rangeStart);
       setPlaying(!playing);
     };
     panel.querySelector('[data-restart]').onclick = () => {
@@ -1560,20 +1563,13 @@
       if (phase > 1) onInspect(index + 1, 0);
       else onInspect(index, phase);
     };
-    seek.oninput = () => seekTo(rangeStart + Number(seek.value) / 10000 * (rangeEnd - rangeStart));
+    seek.oninput = () => seekTo(rangeStart + Number(seek.value) / 10000 * length);
 
     const resize = new ResizeObserver(updateSize);
     resize.observe(stage);
     const theme = new MutationObserver(updateSize);
     theme.observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
     return {
-      range(first, last) {
-        rangeStart = interpolateAt(first, days, timeline);
-        rangeEnd = interpolateAt(last, days, timeline);
-        elapsed = Math.min(rangeEnd, Math.max(rangeStart, elapsed));
-        if (elapsed >= rangeEnd) setPlaying(false);
-        draw(0);
-      },
       data(value) {
         history = value;
         draw(0);
@@ -1584,7 +1580,7 @@
         button.setAttribute('aria-expanded', 'true');
         jump(day);
         updateSize();
-        if (autoplay && !motion.matches && elapsed < rangeEnd) setPlaying(true);
+        if (autoplay && !motion.matches && elapsed < fullDuration) setPlaying(true);
       },
       dispose() {
         setPlaying(false);
@@ -1722,7 +1718,6 @@
           drawMarker();
         }
         function setView(first, size, upperRating = ratingHigh) {
-          const previousFrom = from, previousSpan = span;
           span = clamp(size, minSpan, extent);
           from = clamp(first, 0, extent - span);
           tip.hidden = true;
@@ -1751,7 +1746,6 @@
           get('in').disabled = span <= minSpan;
           get('out').disabled = get('reset').disabled = span >= extent;
           drawMarker();
-          if (from !== previousFrom || span !== previousSpan) playback?.range(from, from + span);
         }
         function zoom(factor, anchor = {x:0.5, y:0.5}) {
           const size = clamp(span * factor, minSpan, extent);
@@ -1784,7 +1778,7 @@
         const playbackButton = get('playback-button'), playbackPanel = get('playback-panel');
         function openPlayback(day, autoplay) {
           playback = mountEloPlayback(playbackPanel, playbackButton, {
-            days, start, dayMs, data, matches,
+            days, firstDay:from, start, dayMs, data, matches,
             onInspect: (i, t) => {
               select(i, true, Math.min(t, 0.999999));
               get('date').scrollIntoView({block:'nearest'});
@@ -1794,7 +1788,6 @@
             playback.dispose();
             playback = null;
           };
-          playback.range(from, from + span);
           playback.data(historyLines);
           playback.show(day, autoplay);
         }
