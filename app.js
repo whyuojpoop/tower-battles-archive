@@ -1391,6 +1391,7 @@
       const top = 24, bottom = height - 34, gap = narrow ? 25 : 29;
       const capacity = Math.floor((bottom - top - 20) / gap) + 1;
       const named = leaders.slice(0, capacity);
+      const visibleLeaders = leaders.slice(0, capacity * 3);
       const recent = days[Math.max(0, index - 8)];
       const upcoming = days[Math.min(days.length - 1, index + 3)];
       const lowerSpan = Math.min(Math.max(7, lastDay), narrow ? 75 : 120);
@@ -1399,24 +1400,13 @@
       const ease = camera && delta ? 1 - Math.exp(-delta / 260) : 1;
       const span = camera ? camera.span + (targetSpan - camera.span) * ease : targetSpan;
       const leftDay = cursor - span;
-      let minimum = Infinity, maximum = -Infinity;
-      const trails = leaders.slice(0, capacity * 3).map(row => {
-        if (!traces.has(row.uid)) traces.set(row.uid, playbackTrace(row.uid, data, days, matches));
-        const points = playbackWindow(traces.get(row.uid), leftDay, cursor);
-        minimum = Math.min(minimum, row.current);
-        maximum = Math.max(maximum, row.current);
-        for (const {rating} of points) {
-          minimum = Math.min(minimum, rating);
-          maximum = Math.max(maximum, rating);
-        }
-        return {row, points};
-      });
-      if (!trails.length) {
-        minimum = history.low;
-        maximum = history.high;
-      }
+      // Keep the scale focused on the current leaders. The plot clips older
+      // parts of their trails that extend beyond the visible rating range.
+      const ratings = named.map(row => row.current);
+      const minimum = ratings.length ? Math.min(...ratings) : history.low;
+      const maximum = ratings.length ? Math.max(...ratings) : history.high;
       const midpoint = (minimum + maximum) / 2;
-      const radius = Math.max(40, (maximum - minimum) * 0.57 + 8);
+      const radius = ratings.length ? Math.max(40, (maximum - minimum) * 0.65 + 10) : (maximum - minimum) / 2;
       const next = {low:midpoint - radius, high:midpoint + radius, span};
       if (!camera || !delta) camera = next;
       else {
@@ -1479,8 +1469,10 @@
       pen.clip();
       pen.lineCap = 'round';
       pen.lineJoin = 'round';
-      for (let rank = trails.length - 1; rank >= 0; rank--) {
-        const {row, points} = trails[rank];
+      for (let rank = visibleLeaders.length - 1; rank >= 0; rank--) {
+        const row = visibleLeaders[rank];
+        if (!traces.has(row.uid)) traces.set(row.uid, playbackTrace(row.uid, data, days, matches));
+        const points = playbackWindow(traces.get(row.uid), leftDay, cursor);
         if (points.length < 2) continue;
         pen.strokeStyle = history.series.get(row.uid).color;
         pen.globalAlpha = rank < capacity ? 0.95 : 0.22;
