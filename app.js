@@ -3846,6 +3846,10 @@
       '<h1>Archive changes</h1><p class="lede">This copy differs from Kan18’s published tournament data in ' +
       num(ARCHIVE_CHANGES.length) + ' brackets. The entries below show what changed and record the reason given for each local edit. ' +
       '<a href="' + ORIGINAL_DATA + '">View the source data on GitHub ↗</a></p>' +
+      '<section class="card"><h2>How this archive counts wins</h2>' +
+      '<p>TBC tournaments have eligibility rules that determine who may compete and which results count officially. ' +
+      'This archive tracks the skill players showed in the match itself. A completed match won without in-match cheating counts toward a player’s record here, ' +
+      'even if TBC excluded the result for eligibility reasons. The original bracket links show TBC’s official rulings.</p></section>' +
       cards +
       '<section class="card"><h2>How ratings use these edits</h2>' +
       '<p>Overall Elo and match win probabilities are estimates reconstructed from the original exports and the 2022–2024 edits. ' +
