@@ -802,22 +802,33 @@
     return '<header class="page-banner"><h1>' + esc(title) + '</h1>' + details + '</header>';
   }
 
-  function playersHref(view = '') {
-    return SITE_ROOT + 'players/' + (view ? '?view=' + encodeURIComponent(view) : '');
+  function playersHref(view = '', solo = false) {
+    const params = new URLSearchParams();
+    if (view) params.set('view', view);
+    if (solo) params.set('format', '1v1');
+    return SITE_ROOT + 'players/' + (params.size ? '?' + params : '');
   }
 
-  function playersSectionHtml(view = '') {
-    const viewingTable = view !== 'best' && !ARCHIVE_YEARS.includes(Number(view));
+  function ratingFormatLinks(overallHref, soloHref, solo) {
+    return '<nav class="rank-format" aria-label="Rating ladder">' +
+      '<a href="' + esc(overallHref) + '"' + (!solo ? ' aria-current="page"' : '') + '>Overall</a>' +
+      '<a href="' + esc(soloHref) + '"' + (solo ? ' aria-current="page"' : '') + '>1v1</a></nav>';
+  }
+
+  function playersSectionHtml(view = '', solo = false) {
+    const viewingTable = view !== 'best';
     const active = ' class="active" aria-current="page"';
     const years = ARCHIVE_YEARS.map((year) =>
-      '<a href="' + playersHref(year) + '"' + (view === String(year) ? active : '') + '>' + year + '</a>'
+      '<a href="' + esc(playersHref(year, solo)) + '"' + (view === String(year) ? active : '') + '>' + year + '</a>'
     ).join('');
+    const allYears = '<a href="' + esc(playersHref('', solo)) + '"' +
+      (viewingTable && !ARCHIVE_YEARS.includes(Number(view)) ? active : '') + '>All years</a>';
     return '<header class="page-banner page-banner-actions"><h1>Players &amp; Rankings</h1>' +
       '<a class="btn" href="' + SITE_ROOT + 'compare/">Compare players →</a></header>' +
       '<nav aria-label="Players and rankings"><div class="tabs">' +
-      '<a href="' + playersHref() + '"' + (viewingTable ? active : '') + '>Player table</a>' +
-      '<a href="' + playersHref('best') + '"' + (view === 'best' ? active : '') + '>Elo history</a></div>' +
-      '<div class="year-bar"><span>By year</span>' + years + '</div></nav>';
+      '<a href="' + esc(playersHref('', solo)) + '"' + (viewingTable ? active : '') + '>Player table</a>' +
+      '<a href="' + esc(playersHref('best', solo)) + '"' + (view === 'best' ? active : '') + '>Elo history</a></div>' +
+      '<div class="year-bar players-years"><span>By year</span>' + allYears + years + '</div></nav>';
   }
 
   function hasLowRatingSample(data, uid, snapshot) {
@@ -1063,15 +1074,12 @@
     const title = 'Tower Battles Rank Tracker';
     const solo = new URLSearchParams(location.search).get('format') === '1v1';
     const restoreFormatFocus = document.activeElement.closest('.rank-format') !== null;
-    const formats = [[false, 'Overall'], [true, '1v1']].map(([isSolo, label]) =>
-      '<a href="' + ranksHref(isSolo) + '"' + (solo === isSolo ? ' aria-current="page"' : '') +
-      '>' + label + '</a>').join('');
     const html = '<section class="page-banner rank-hero" aria-labelledby="rank-title"><div class="rank-hero-copy">' +
       '<h1 id="rank-title">' + title + '</h1>' +
       '<p>Track Elo ratings, rank cutoffs, and the players who held the top spot.</p></div>' +
       '<div class="rank-hero-art" aria-hidden="true"><img src="' + SITE_ROOT +
       'assets/ranks/void-1.png?v=2" width="256" height="256" alt=""></div></section>' +
-      '<div class="rank-toolbar"><nav class="rank-format" aria-label="Rating ladder">' + formats + '</nav>' +
+      '<div class="rank-toolbar">' + ratingFormatLinks(ranksHref(), ranksHref(true), solo) +
       '<p id="rank-snapshot" role="status">Loading ratings…</p></div><div id="rank-data"></div>';
     render('ranks', title, html, root => {
       const body = root.querySelector('#rank-data');
@@ -1908,7 +1916,7 @@
       url.searchParams.delete('metric');
       history.replaceState(history.state, '', url);
     }
-    const html = playersSectionHtml('best') +
+    const html = playersSectionHtml('best', solo) +
       '<div class="card"><div class="filters">' +
       '<label>Ratings <select id="best-format"><option value="all">Overall</option>' +
       '<option value="1v1"' + (solo ? ' selected' : '') + '>1v1 only</option></select></label>' +
@@ -2201,68 +2209,16 @@
     });
   }
 
-  function viewYearRankings(year) {
-    const yearGroups = TBC.groupsByDate.filter((g) => g.year === year);
-    const yearTournaments = TBC.tournaments.filter((t) => t.year === year);
-    const yearMatches = yearTournaments.reduce((sum, t) => sum + t.matches.length, 0);
-    const yearAgg = TBC.buildAggregates(yearTournaments);
-    const yearOneVOne = TBC.buildAggregates(yearTournaments.filter((t) => t.teamSize === '1v1'));
-    const yearWinners = [...yearAgg.values()]
-      .sort((a, b) => TBC.comparePlayersDefault(a, b, yearOneVOne))
-      .slice(0, 25);
-    const eventCards = yearGroups.slice().reverse().map(eventCardHtml).join('');
-
-    const html = playersSectionHtml(String(year)) +
-      '<h2>' + year + ' Rankings &amp; Results</h2>' +
-      '<div class="home-stats year-stats">' +
-      '<span><strong>' + num(yearGroups.length) + '</strong> tournaments</span>' +
-      '<span>·</span><span><strong>' + num(yearTournaments.length) + '</strong> brackets</span>' +
-      '<span>·</span><span><strong>' + num(yearAgg.size) + '</strong> active players</span>' +
-      '<span>·</span><span><strong>' + num(yearMatches) + '</strong> matches</span>' +
-      '</div>' +
-      '<div class="grid-2">' +
-      '<div class="card"><div class="card-head"><h2>Most ' + year + ' tournament wins</h2><span class="mut small">Top 25 active players</span></div>' +
-      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Wins</th><th class="num">Match record</th><th class="num">Entries</th></tr></thead><tbody>' +
-      yearWinners.map((a, index) =>
-        '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(a.uid) + '</td>' +
-        '<td class="num"><strong>' + (a.wins.length ? '🏆 ' + a.wins.length : '–') + '</strong></td>' +
-        '<td class="num">' + wlHtml(a.mw, a.ml, a.nc) + '</td><td class="num">' + num(a.entries.length) + '</td></tr>'
-      ).join('') +
-      '</tbody></table></div></div>' +
-      '<div class="card" id="year-ratings-card">' +
-      '<div class="card-head"><h2>Top 25 estimated rating (' + year + ')</h2><span class="mut small">Loading ratings…</span></div></div>' +
-      '</div>' +
-      '<div class="section"><div class="section-head"><h2>All ' + year + ' tournaments (' + yearGroups.length + ')</h2><span class="mut small">Newest first</span></div>' +
-      '<div class="events-stack">' + eventCards + '</div></div>';
-
-    render('players', year + ' Rankings & Results', html, (root) => {
-      const container = root.querySelector('#year-ratings-card');
-      loadRatingHistory().then((data) => {
-        if (!container || !container.isConnected) return;
-        let snapIdx = -1;
-        data.snapshots.forEach((s, idx) => { if (Number(s[1].slice(0, 4)) === year) snapIdx = idx; });
-        if (snapIdx < 0) return;
-        const snapDate = data.snapshots[snapIdx][1];
-        const ranked = [...data.rows.entries()].map(([uid, row]) => {
-          const offset = snapIdx - row[1];
-          const val = offset >= 0 && offset < row.length - 2 ? row[offset + 2] : null;
-          return { uid, rating: val };
-        }).filter((item) => item.rating != null && TBC.players.has(item.uid))
-          .sort((a, b) => b.rating - a.rating || (yearAgg.get(b.uid)?.mw || 0) - (yearAgg.get(a.uid)?.mw || 0) ||
-            playerName(a.uid).localeCompare(playerName(b.uid), undefined, { sensitivity: 'base' }))
-          .slice(0, 25);
-        replaceAvatarHtml(container,
-          '<div class="card-head"><h2>Top 25 estimated rating (' + year + ')</h2><span class="mut small">As of ' + esc(fmtDate(snapDate)) + '</span></div>' +
-          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Rating</th><th class="num">' + year + ' wins</th><th class="num">' + year + ' record</th></tr></thead><tbody>' +
-          ranked.map((item, index) => {
-            const rec = yearAgg.get(item.uid);
-            return '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(item.uid) + '</td>' +
-              '<td class="num"><strong>' + item.rating + '</strong></td>' +
-              '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
-              '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml, rec.nc) : '<span class="mut">Inactive</span>') + '</td></tr>';
-          }).join('') + '</tbody></table></div>');
-      }).catch(() => {});
-    });
+  function playerYearResults(year, solo) {
+    const groups = TBC.groupsByDate.filter(g => g.year === year).map(group => ({
+      ...group,
+      tournaments: group.tournaments.filter(t => t.year === year && (!solo || t.teamSize === '1v1')),
+    })).filter(group => group.tournaments.length);
+    if (!groups.length) return '';
+    return '<section class="section"><div class="section-head"><h2>' + year +
+      (solo ? ' 1v1' : '') + ' tournaments (' + num(groups.length) + ')</h2>' +
+      '<span class="mut small">Newest first</span></div><div class="events-stack">' +
+      groups.slice().reverse().map(eventCardHtml).join('') + '</div></section>';
   }
 
   /* ---------- events ---------- */
@@ -3279,7 +3235,7 @@
     q: '', sort: 'wins', dir: -1, shown: 100, v: 'all', ts: 'all',
     visible: new Set(['wins', 'finals', 'record', 'winrate', 'activity', 'rating', 'peakrating', 'rankheld', 'last']),
     streakPeriod: 'historical', streakType: 'wins', streakContinuous: false,
-    ratingSnapshot: null,
+    year: null, ratingSnapshot: null, customSearchOpen: false,
   };
 
   function scopeFilterHtml(state) {
@@ -3312,39 +3268,12 @@
     return playersState.ts === '1v1' ? soloHistory(playersState.v) : window.TBC_RATING_HISTORY;
   }
 
-  function ratingSeriesValue(rows, uid) {
-    if (!rows || playersState.ratingSnapshot == null) return null;
+  function ratingSeriesValue(rows, uid, snapshot) {
+    if (!rows || snapshot == null) return null;
     const row = rows.get(uid);
     if (!row) return null;
-    const offset = playersState.ratingSnapshot - row[1];
+    const offset = snapshot - row[1];
     return offset < 0 || offset >= row.length - 2 ? null : row[offset + 2];
-  }
-
-  function ratingValue(uid) {
-    return ratingSeriesValue(scopedRatingData()?.rows, uid);
-  }
-
-  function peakRatingValue(uid) {
-    return ratingSeriesValue(scopedRatingData()?.peaks, uid);
-  }
-
-  function peakRatingSnapshot(uid) {
-    return ratingSeriesValue(scopedRatingData()?.peakDates, uid);
-  }
-
-  function ratingColumnsVisible() {
-    return ratingsAvailableForScope() && RATING_COLUMNS.some(key => playersState.visible.has(key));
-  }
-
-  function ratingsAvailableForScope() {
-    return playersState.ts === '1v1' || (playersState.v !== 'tbc2' && playersState.ts === 'all');
-  }
-
-  function selectedRatingGroupIdx() {
-    if (!scopedRatingData() || playersState.ratingSnapshot == null) return null;
-    const snapshot = scopedRatingData().snapshots[playersState.ratingSnapshot];
-    const group = snapshot && TBC.groups.find((item) => item.id === snapshot[0]);
-    return group ? group.idx : null;
   }
 
   const PLAYER_COLS = [
@@ -3373,30 +3302,43 @@
     ['tbc2-wins', 'TBC2 tournament wins', 'wins', ['wins', 'finals', 'record', 'winrate', 'activity', 'rating']],
   ].map(([mode, label, sort, columns]) => [mode, {label, sort, columns}]));
 
-  function viewPlayers(mode = '') {
+  function viewPlayers(mode = '', year = null, solo = false) {
     const preset = PLAYER_RANKING_PRESETS.get(mode);
-    const solo = mode.startsWith('1v1');
     const tbc2 = mode === 'tbc2-wins';
+    const teamSize = solo ? '1v1' : 'all';
     const state = preset ? {
       q: playersState.q, sort: preset.sort, dir: -1, shown: 100,
-      v: tbc2 ? 'tbc2' : 'all', ts: solo ? '1v1' : 'all',
+      v: tbc2 ? 'tbc2' : 'all', ts: teamSize,
     } : playersState;
-    const adjustedPeak = state.ts === '1v1';
-    if (!preset && !ratingsAvailableForScope() && RATING_COLUMNS.includes(state.sort)) {
-      state.sort = 'wins'; state.dir = -1;
+    if (!preset) {
+      if (state.year !== year || state.ts !== teamSize) {
+        state.ratingSnapshot = null;
+        state.shown = 100;
+      }
+      state.year = year;
+      state.ts = teamSize;
+      state.v = 'all';
     }
-    const html = playersSectionHtml(mode) +
-      '<div class="filters"><label>View <select id="player-view">' +
-      '<option value="">Custom table</option>' + [...PLAYER_RANKING_PRESETS].map(([key, item]) =>
-        '<option value="' + key + '"' + (key === mode ? ' selected' : '') + '>' + item.label + '</option>'
-      ).join('') + '</select></label>' +
+    const adjustedPeak = solo;
+    const period = year ? String(year) : '';
+    const yearTitle = year ? year + (solo ? ' 1v1' : '') + ' rankings' : '';
+    const emptyPeriod = year && !TBC.aggregatesFor('all', teamSize, null, year).size;
+    const ratingColumnsVisible = () => !preset && !emptyPeriod && RATING_COLUMNS.some(key => state.visible.has(key));
+    const activeControl = document.activeElement.closest('.players-years, .player-search .rank-format');
+    const focusSelection = activeControl?.matches('.players-years') ? '.players-years [aria-current]' :
+      activeControl ? '.player-search .rank-format [aria-current]' : null;
+    const html = playersSectionHtml(period || mode, solo) +
+      '<div class="filters player-search">' +
       '<input type="search" id="pl-q" aria-label="Search players" placeholder="Search players…" value="' + esc(state.q) + '">' +
-      (preset ? '' : scopeFilterHtml(state)) +
+      (preset ? '' : ratingFormatLinks(playersHref(period), playersHref(period, true), solo) +
+      '<button type="button" class="btn" id="pl-custom" aria-controls="pl-options" aria-expanded="' +
+      state.customSearchOpen + '">Custom search</button>') +
       '<span class="count" id="pl-count" aria-live="polite"></span></div>' +
       (preset ? '' :
-      '<div class="metric-picker"><span>Columns</span>' + PLAYER_COLS.filter((c) => !c.fixed).map((c) =>
+      '<div id="pl-options"' + (state.customSearchOpen ? '' : ' hidden') + '>' +
+      '<div class="metric-picker" role="group" aria-labelledby="pl-columns"><span id="pl-columns">Columns</span>' +
+      PLAYER_COLS.filter((c) => !c.fixed).map((c) =>
         '<button type="button" data-column="' + c.key + '" aria-pressed="' + state.visible.has(c.key) + '"' +
-        (RATING_COLUMNS.includes(c.key) && !ratingsAvailableForScope() ? ' disabled title="Choose 1v1, or all team sizes across both eras, for rating columns"' : '') +
         '>' + (adjustedPeak && c.key === 'peakrating' ? ADJUSTED_PEAK_LABEL : c.label) + '</button>'
       ).join('') + '</div>' +
       '<div class="streak-config" id="streak-config"' + (state.visible.has('streak') ? '' : ' hidden') + '>' +
@@ -3408,12 +3350,13 @@
       '<option value="wins"' + (state.streakType === 'wins' ? ' selected' : '') + '>Win streak</option>' +
       '<option value="entries"' + (state.streakType === 'entries' ? ' selected' : '') + '>Entry streak</option></select>' +
       '<label id="streak-continuous-wrap"' + (state.streakType === 'wins' ? '' : ' hidden') + '>' +
-      '<input id="streak-continuous" type="checkbox"' + (state.streakContinuous ? ' checked' : '') + '> Continuous tournaments</label></div>' +
+      '<input id="streak-continuous" type="checkbox"' + (state.streakContinuous ? ' checked' : '') + '> Continuous tournaments</label></div></div>' +
       '<div class="rating-config" id="rating-config"' + (ratingColumnsVisible() ? '' : ' hidden') + '>' +
       '<div class="rating-config-head"><span>Statistics snapshot</span><output id="rating-snapshot-label">Loading rating history…</output></div>' +
       '<input id="rating-snapshot" type="range" min="0" max="0" value="0" disabled aria-label="Statistics tournament group"></div>') +
       '<div class="card players-table-card">' +
       (preset ? '<div class="card-head"><h2>' + preset.label + '</h2><span class="mut small" id="pl-context"></span></div>' : '') +
+      (year ? '<div class="card-head"><h2>' + yearTitle + '</h2></div>' : '') +
       (preset && RATING_COLUMNS.includes(preset.sort)
         ? '<p class="players-footnote"><a href="' + SITE_ROOT + 'changes/">How provisional Elo works</a></p>' : '') +
       '<div class="tbl-wrap" id="pl-table"></div>' +
@@ -3421,9 +3364,10 @@
       '<button class="btn" id="pl-all">Show all</button></div>' +
       (preset && preset.sort !== 'wins' ? '' :
         '<p class="players-footnote">Finals only count actual elimination final matches; round-robin second place is excluded. Win % sorting requires 20 completed matches.</p>') +
-      '</div>';
+      '</div>' + (year ? playerYearResults(year, solo) : '');
 
-    render('players', 'Players & Rankings', html, (root) => {
+    render('players', yearTitle || 'Players & Rankings', html, (root) => {
+      if (focusSelection) root.querySelector(focusSelection)?.focus({preventScroll: true});
       const $t = root.querySelector('#pl-table');
       const $count = root.querySelector('#pl-count');
       const $more = root.querySelector('#pl-more');
@@ -3435,12 +3379,11 @@
       const $ratingLabel = root.querySelector('#rating-snapshot-label');
       let ratingDrawTimer = 0;
       let presetData;
+      let tableHistory;
       let presetSummaries = new Map();
       let presetRank = new Map();
       const rankingByElo = preset && preset.sort !== 'wins';
       const $context = root.querySelector('#pl-context');
-      root.querySelector('#player-view').addEventListener('change', (e) => navigate(playersHref(e.target.value)));
-
       if (preset) {
         const scope = solo ? '1v1 only · Two-year match half-life'
           : tbc2 ? 'TBC2 era · Main & Huntsman brackets'
@@ -3473,14 +3416,24 @@
       function enableRatings() {
         $ratingSlider.disabled = true;
         $ratingLabel.textContent = 'Loading rating history…';
-        loadRatingHistory(state.ts === '1v1', state.v).then((data) => {
+        loadRatingHistory(solo, state.v).then((data) => {
           if (!$ratingConfig.isConnected) return;
-          if (state.ratingSnapshot == null || state.ratingSnapshot >= data.snapshots.length) {
-            state.ratingSnapshot = data.snapshots.length - 1;
+          tableHistory = data;
+          const first = year ? data.snapshots.findIndex(([, date]) => date.startsWith(period + '-')) : 0;
+          const last = year ? data.snapshots.findLastIndex(([, date]) => date.startsWith(period + '-')) : data.snapshots.length - 1;
+          if (first < 0 || last < first) {
+            state.ratingSnapshot = null;
+            $ratingLabel.textContent = 'No Elo snapshots in this period.';
+            draw();
+            return;
           }
-          $ratingSlider.max = String(data.snapshots.length - 1);
+          if (state.ratingSnapshot == null || state.ratingSnapshot < first || state.ratingSnapshot > last) {
+            state.ratingSnapshot = last;
+          }
+          $ratingSlider.min = String(first);
+          $ratingSlider.max = String(last);
           $ratingSlider.value = String(state.ratingSnapshot);
-          $ratingSlider.disabled = false;
+          $ratingSlider.disabled = first === last;
           updateRatingLabel(data);
           draw();
         }).catch(() => {
@@ -3490,27 +3443,28 @@
 
       function draw() {
         if (!$t.isConnected) return;
-        const cutoff = !preset && ratingColumnsVisible() && ratingsAvailableForScope()
-          ? selectedRatingGroupIdx() : null;
-        const records = TBC.aggregatesFor(state.v, state.ts, cutoff);
+        const snapshot = ratingColumnsVisible() ? tableHistory?.snapshots[state.ratingSnapshot] : null;
+        const cutoff = snapshot ? TBC.groups.find(group => group.id === snapshot[0])?.idx : null;
+        const records = TBC.aggregatesFor(state.v, state.ts, cutoff, year);
         const all = rankingByElo
           ? [...presetRank.keys()].map(uid => records.get(uid) || {uid, wins: [], mw: 0, last: ''})
           : [...records.values()].filter(a => !tbc2 || a.wins.length > 0);
-        const oneVOneAggregates = TBC.aggregatesFor(state.v, '1v1', cutoff);
+        const oneVOneAggregates = TBC.aggregatesFor(state.v, '1v1', cutoff, year);
         const q = state.q.trim().toLowerCase();
         const rows = all;
         const columns = preset
           ? ['name', ...preset.columns].map(key => PLAYER_COLS.find(c => c.key === key))
-          : PLAYER_COLS.filter(c => c.fixed || (state.visible.has(c.key) &&
-            (!RATING_COLUMNS.includes(c.key) || ratingsAvailableForScope())));
+          : PLAYER_COLS.filter(c => c.fixed || state.visible.has(c.key));
         const visibleCols = adjustedPeak ? columns.map(c => c.key === 'peakrating' ? {
           ...c, label:ADJUSTED_PEAK_LABEL, title:'Highest sample-adjusted Elo by the selected snapshot. The badge shows the best historical rank.',
         } : c) : columns;
-        const tableRatingData = preset ? presetData : scopedRatingData();
+        const tableRatingData = preset ? presetData : tableHistory;
         const rankFor = uid => preset || state.ratingSnapshot != null
           ? playerRankAt(tableRatingData, uid, preset ? null : state.ratingSnapshot) : null;
-        const eloFor = uid => preset ? presetSummaries.get(uid)?.current : ratingValue(uid);
-        const peakFor = uid => preset ? presetSummaries.get(uid)?.peak : peakRatingValue(uid);
+        const eloFor = uid => preset ? presetSummaries.get(uid)?.current :
+          ratingSeriesValue(tableRatingData?.rows, uid, state.ratingSnapshot);
+        const peakFor = uid => preset ? presetSummaries.get(uid)?.peak :
+          ratingSeriesValue(tableRatingData?.peaks, uid, state.ratingSnapshot);
         const valueFor = (col, a) => {
           if (col.key === 'rating') return eloFor(a.uid) ?? -Infinity;
           if (col.key === 'peakrating') return peakFor(a.uid) ?? -Infinity;
@@ -3521,7 +3475,7 @@
           if (col.key === 'rating') return rankEloHtml(eloFor(a.uid), rankFor(a.uid)?.rank);
           if (col.key === 'peakrating') {
             const date = preset ? presetSummaries.get(a.uid)?.peakDate :
-              tableRatingData?.snapshots[peakRatingSnapshot(a.uid)]?.[1];
+              tableRatingData?.snapshots[ratingSeriesValue(tableRatingData?.peakDates, a.uid, state.ratingSnapshot)]?.[1];
             const lowSample = preset ? presetSummaries.get(a.uid)?.lowRatingSample :
               hasLowRatingSample(tableRatingData, a.uid, state.ratingSnapshot);
             return rankEloHtml(peakFor(a.uid), rankFor(a.uid)?.peak, adjustedPeak ? 'Best historical rank' : '') +
@@ -3529,9 +3483,8 @@
               (lowSample ? '<div>' + lowRatingSampleHtml() + '</div>' : '');
           }
           if (col.key === 'rankheld') return rankDays(rankFor(a.uid)?.peakHeld);
-          if (!preset) return col.html(a);
           if (solo && col.key === 'name') return playerWithAvatar(a.uid, '?format=1v1');
-          if (!records.has(a.uid) && (col.key === 'record' || col.key === 'last')) return '<span class="mut">–</span>';
+          if (preset && !records.has(a.uid) && (col.key === 'record' || col.key === 'last')) return '<span class="mut">–</span>';
           return col.html(a);
         };
         const col = PLAYER_COLS.find((c) => c.key === state.sort) || PLAYER_COLS[1];
@@ -3560,7 +3513,11 @@
             '<td' + (c.num ? ' class="num"' : '') + '>' + cellHtml(c, player) + '</td>').join('') + '</tr>';
         });
         s += '</tbody></table>';
-        if (!shown.length && (q || !rankingByElo)) s += '<p class="players-footnote">No players match your search.</p>';
+        if (!shown.length && (q || !rankingByElo)) {
+          const message = emptyPeriod ? 'No ' + (solo ? '1v1 ' : '') + 'players recorded in ' + year + '.' :
+            'No players match your search.';
+          s += '<p class="players-footnote">' + message + '</p>';
+        }
         replaceAvatarHtml($t, s);
         const hasMore = matches.length > state.shown;
         $more.style.display = hasMore ? '' : 'none';
@@ -3584,10 +3541,12 @@
       $all.addEventListener('click', () => { state.shown = Number.MAX_SAFE_INTEGER; draw(); });
       draw();
       if (preset) return;
-      wireScopeFilter(root, state, () => {
-        state.ratingSnapshot = null;
-        state.shown = 100;
-        viewPlayers();
+      const $custom = root.querySelector('#pl-custom');
+      const $options = root.querySelector('#pl-options');
+      $custom.addEventListener('click', () => {
+        state.customSearchOpen = !state.customSearchOpen;
+        $options.hidden = !state.customSearchOpen;
+        $custom.setAttribute('aria-expanded', String(state.customSearchOpen));
       });
       root.querySelector('#streak-period').addEventListener('change', (e) => {
         state.streakPeriod = e.target.value;
@@ -3607,7 +3566,7 @@
       });
       $ratingSlider.addEventListener('input', (e) => {
         state.ratingSnapshot = Number(e.target.value);
-        if (scopedRatingData()) updateRatingLabel(scopedRatingData());
+        if (tableHistory) updateRatingLabel(tableHistory);
         clearTimeout(ratingDrawTimer);
         ratingDrawTimer = setTimeout(draw, 35);
       });
@@ -3628,7 +3587,7 @@
           if (key === 'streak') $streakConfig.hidden = !state.visible.has('streak');
           if (RATING_COLUMNS.includes(key)) {
             $ratingConfig.hidden = !ratingColumnsVisible();
-            if (ratingColumnsVisible()) enableRatings();
+            if (ratingColumnsVisible() && !tableHistory) enableRatings();
           }
           draw();
         });
@@ -4386,8 +4345,8 @@
           (legacyHash ? '' : location.hash));
       }
       if (view === 'best') return viewBestPlayers();
-      if (year) return viewYearRankings(year);
-      return viewPlayers(view);
+      const solo = PLAYER_RANKING_PRESETS.has(view) ? view.startsWith('1v1') : params.get('format') === '1v1';
+      return viewPlayers(year ? '' : view, year, solo);
     }
     if (seg[0] === 'compare') {
       replaceLegacyHash(legacyHash, SITE_ROOT + 'compare/');

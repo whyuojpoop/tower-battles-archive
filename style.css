@@ -363,6 +363,15 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 }
 .filters input[type="search"], .filters input[type="text"] { min-width: 200px; }
 .filters .count { color: var(--muted); font-size: 13px; margin-left: auto; }
+.player-search input[type="search"] { flex: 1 1 220px; min-width: 0; max-width: 320px; }
+.player-search .rank-format a { min-width: 66px; }
+.player-search button[aria-expanded="true"] {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+@media (max-width: 640px) {
+  .player-search input[type="search"] { flex-basis: 100%; max-width: none; }
+}
 .scope-label { margin-right: 2px; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
 .player-scope { margin-top: 16px; margin-bottom: 4px; }
 .metric-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0; }

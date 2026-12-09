@@ -314,9 +314,9 @@
 
   const aggCache = new Map();
   const cutoffCacheKeys = [];
-  function aggregatesFor(version, teamSize, throughGroupIdx) {
+  function aggregatesFor(version, teamSize, throughGroupIdx, year = null) {
     const cutoff = Number.isInteger(throughGroupIdx) ? throughGroupIdx : null;
-    const key = (version || 'all') + '|' + (teamSize || 'all') + '|' + (cutoff == null ? 'latest' : cutoff);
+    const key = [version || 'all', teamSize || 'all', cutoff ?? 'latest', year ?? 'all'].join('|');
     let res = aggCache.get(key);
     if (!res) {
       let eligibleThroughCutoff = null;
@@ -327,6 +327,7 @@
       const list = tournaments.filter((t) =>
         (version === 'all' || t.version === version) &&
         (teamSize === 'all' || t.teamSize === teamSize) &&
+        (year == null || t.year === year) &&
         (!eligibleThroughCutoff || eligibleThroughCutoff.has(t.groupIdx)));
       res = buildAggregates(list);
       aggCache.set(key, res);
