@@ -13,17 +13,8 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://whyuojpoop.github.io/tower-battles-archive/changes/">
 <link rel="icon" type="image/png" href="icon.png">
-<link rel="stylesheet" href="style.css?v=a603903b4b">
-<script>
-(function () {
-  var t = null;
-  try { t = localStorage.getItem('tbc-theme'); } catch (e) {}
-  if (t !== 'light' && t !== 'dark') {
-    t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-  document.documentElement.setAttribute('data-theme', t);
-})();
-</script>
+<link rel="stylesheet" href="style.css?v=6c8ce3ce45">
+<script src="theme.js?v=9794cf9002"></script>
 </head>
 <body>
 <header class="site-header">
@@ -38,11 +29,14 @@
       <a href="ranks/" data-nav="ranks">Rank Tracker</a>
     </nav>
     <div class="searchbox">
-      <input id="search" type="search" placeholder="Search players &amp; tournaments…" autocomplete="off" spellcheck="false"
+      <input id="search" type="search" placeholder="Search players or events…" autocomplete="off" spellcheck="false"
         role="combobox" aria-label="Search" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
       <div class="search-results" id="search-results" role="listbox" aria-label="Search results"></div>
     </div>
-    <button class="theme-btn" id="theme-btn" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
+    <div class="theme-tools">
+      <button class="theme-btn" id="palette-btn" title="Change color palette" aria-label="Change color palette" aria-haspopup="dialog" aria-controls="palette-picker"><span class="palette-icon" aria-hidden="true"></span></button>
+      <button class="theme-btn" id="theme-btn" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
+    </div>
   </div>
 </header>
 <main id="view">
@@ -74,6 +68,6 @@
 <script defer src="data.js?v=15ea9618c1"></script>
 <script defer src="predictions.js"></script>
 <script defer src="compute.js?v=5dffe90dfe"></script>
-<script defer src="app.js?v=dc64277479"></script>
+<script defer src="app.js?v=6525f6bba0"></script>
 </body>
 </html>

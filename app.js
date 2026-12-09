@@ -4344,15 +4344,6 @@
     $search.select();
   });
 
-  /* ================= theme ================= */
-
-  document.getElementById('theme-btn').addEventListener('click', () => {
-    const cur = document.documentElement.getAttribute('data-theme');
-    const next = cur === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('tbc-theme', next); } catch (e) { /* private mode */ }
-  });
-
   /* ================= router ================= */
 
   function navigate(href, replace) {
