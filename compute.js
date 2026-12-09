@@ -344,13 +344,47 @@
 
   const agg = aggregatesFor('all', 'all');
 
-  const SOLO_ELO_CENTER = 1500;
-  const FULL_WEIGHT_SOLO_MATCHES = 10;
+  const ELO_CENTER = 1500;
+  const FULL_WEIGHT_MATCHES = 10;
+
+  function ratingMatchWeight(match) {
+    if (match.st !== 0 || match.w < 0 || match.l < 0) return 0;
+    return match.s1 === -1 || match.s2 === -1 ? 0.5 : 1;
+  }
+
+  // Use the latest sample size throughout the displayed history. The
+  // underlying ratings still use the results available at each snapshot.
+  function applyRatingConfidence(rows, matchSupport) {
+    const ratingConfidence = new Map();
+    for (const row of rows) {
+      const confidence = (matchSupport.get(row[0]) ?? 0) / FULL_WEIGHT_MATCHES;
+      if (confidence >= 1) continue;
+      ratingConfidence.set(row[0], confidence);
+      for (let offset = 2; offset < row.length; offset++) {
+        row[offset] = Math.round(ELO_CENTER + (row[offset] - ELO_CENTER) * confidence);
+      }
+    }
+    return ratingConfidence;
+  }
+
+  function applyOverallRatingConfidence(rows) {
+    const matchSupport = new Map();
+    for (const t of tournaments) {
+      for (const match of t.matches) {
+        const weight = ratingMatchWeight(match);
+        if (!weight) continue;
+        const participants = new Set([...t.parts[match.w].members, ...t.parts[match.l].members]);
+        for (const uid of participants) matchSupport.set(uid, (matchSupport.get(uid) ?? 0) + weight);
+      }
+    }
+    return applyRatingConfidence(rows, matchSupport);
+  }
+
   const soloHistoryCache = new Map();
   function soloRatingHistory(version = 'all') {
     if (soloHistoryCache.has(version)) return soloHistoryCache.get(version);
     const snapshots = [], rows = [], strengths = [], games = [];
-    const matchSupport = [];
+    const matchSupport = new Map();
     const indices = new Map();
     const eloScale = 400 / Math.log(10);
     function indexOf(uid) {
@@ -358,7 +392,6 @@
         indices.set(uid, rows.length);
         rows.push([uid, snapshots.length - 1]);
         strengths.push(0);
-        matchSupport.push(0);
       }
       return indices.get(uid);
     }
@@ -370,14 +403,14 @@
       snapshots.push([group.id, date]);
       for (const t of brackets) {
         for (const m of t.matches) {
-          if (m.st !== 0 || m.w < 0 || m.l < 0) continue;
+          const weight = ratingMatchWeight(m);
+          if (!weight) continue;
           const winner = t.parts[m.w].uids, loser = t.parts[m.l].uids;
           if (winner.length !== 1 || loser.length !== 1 || winner[0] === loser[0]) continue;
           const w = indexOf(winner[0]), l = indexOf(loser[0]);
-          const weight = m.s1 === -1 || m.s2 === -1 ? 0.5 : 1;
           games.push({w, l, day: Date.parse(t.date), weight});
-          matchSupport[w] += weight;
-          matchSupport[l] += weight;
+          matchSupport.set(winner[0], (matchSupport.get(winner[0]) ?? 0) + weight);
+          matchSupport.set(loser[0], (matchSupport.get(loser[0]) ?? 0) + weight);
         }
       }
       // Single-format Bradley–Terry fit with the two-year forgetting scale and
@@ -403,19 +436,9 @@
         }
         if (maxStep < 1e-7) break;
       }
-      for (let i = 0; i < rows.length; i++) rows[i].push(Math.round(SOLO_ELO_CENTER + strengths[i] * eloScale));
+      for (let i = 0; i < rows.length; i++) rows[i].push(Math.round(ELO_CENTER + strengths[i] * eloScale));
     }
-    // The archive's current sample size sets confidence for the entire rating history.
-    // Each underlying rating still uses only the outcomes available at its snapshot.
-    const ratingConfidence = new Map();
-    for (const [i, row] of rows.entries()) {
-      const support = matchSupport[i] / FULL_WEIGHT_SOLO_MATCHES;
-      if (support >= 1) continue;
-      ratingConfidence.set(row[0], support);
-      for (let offset = 2; offset < row.length; offset++) {
-        row[offset] = Math.round(SOLO_ELO_CENTER + (row[offset] - SOLO_ELO_CENTER) * support);
-      }
-    }
+    const ratingConfidence = applyRatingConfidence(rows, matchSupport);
     const history = {snapshots, players: rows, ratingConfidence, solo: true, version, encoding: 'absolute'};
     soloHistoryCache.set(version, history);
     return history;
@@ -565,7 +588,7 @@
 
   window.TBC = {
     players, playersByRoute, groups, groupsByDate, tournaments, bySlug,
-    agg, aggregatesFor, buildAggregates, comparePlayersDefault, soloRatingHistory,
+    agg, aggregatesFor, buildAggregates, comparePlayersDefault, soloRatingHistory, applyOverallRatingConfidence,
     totalMatches, totalEntries,
     ordinal, placementLabel, roundName,
     TYPE_NAMES, bracketTreeLayout,

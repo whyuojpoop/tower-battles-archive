@@ -148,11 +148,16 @@
   const ADJUSTED_PEAK_LABEL = 'Adjusted Peak Elo';
   function prepareRatingHistory(data) {
     if (data.rows) return data;
+    if (data.encoding !== 'absolute') {
+      for (const row of data.players) {
+        for (let i = 3; i < row.length; i++) row[i] += row[i - 1];
+      }
+    }
+    if (!data.solo) data.ratingConfidence = TBC.applyOverallRatingConfidence(data.players);
     data.rows = new Map();
     data.peaks = new Map();
     data.peakDates = new Map();
     for (const row of data.players) {
-      if (data.encoding !== 'absolute') for (let i = 3; i < row.length; i++) row[i] += row[i - 1];
       data.rows.set(row[0], row);
       recordRatingPeaks(row, data.peaks, data.peakDates);
     }
@@ -1123,7 +1128,8 @@
           '<details class="rank-rules"><summary>How ranks are assigned</summary>' +
           '<p>Void Sovereign covers the top ' + VOID_PLACES + ' places. Necrolord starts at #' + (VOID_PLACES + 1) +
           ' and covers about 2% of the ladder. Recruit targets 70%, Phantom 7.5%, and Warlord fills the remaining places. ' +
-          'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap.</p></details></section>' +
+          'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap. ' +
+          '<a href="' + SITE_ROOT + 'changes/">How provisional Elo works</a>.</p></details></section>' +
           '<section class="card rank-podium"><h2>Current top three</h2><ol>' + podium + '</ol></section></div>' +
           '<section class="card rank-section rank-reigns"><h2>Most time at #1</h2>' +
           '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Total time at #1</th></tr></thead><tbody>' +
@@ -3350,8 +3356,8 @@
     { key: 'winrate', label: 'Win %', num: true, get: (a) => a.matches >= 20 ? a.winRate + a.matches / 1e6 : -1, html: (a) => a.matches ? pct(a.winRate) : '<span class="mut">–</span>', title: 'Sorting places players with fewer than 20 matches after qualified players' },
     { key: 'activity', label: 'Entries', num: true, get: (a) => a.entries.length + a.events / 1e4, html: (a) => '<span title="' + num(a.events) + ' tournaments">' + num(a.entries.length) + '</span>', title: 'Total bracket entries (hover for distinct tournaments)' },
     { key: 'streak', label: 'Best streak', num: true, get: streakValue, html: (a) => num(streakValue(a)), title: 'Configured with the streak settings above the table' },
-    { key: 'rating', label: 'Current Elo', num: true, title: 'Estimated Elo and rank at the selected snapshot' },
-    { key: 'peakrating', label: 'Peak Elo', num: true, title: 'Highest Elo and best rank reached by the selected snapshot' },
+    { key: 'rating', label: 'Current Elo', num: true, title: 'Sample-adjusted Elo and rank at the selected snapshot' },
+    { key: 'peakrating', label: 'Peak Elo', num: true, title: 'Highest sample-adjusted Elo and best rank reached by the selected snapshot' },
     { key: 'rankheld', label: 'Peak rank held', num: true, title: 'Total time at the highest tier or the exact best Necrolord or Void place' },
     { key: 'last', label: 'Last seen', num: true, get: (a) => a.last, html: (a) => '<span class="mut small nowrap">' + esc(fmtDate(a.last)) + '</span>' },
   ];
@@ -3408,7 +3414,8 @@
       '<input id="rating-snapshot" type="range" min="0" max="0" value="0" disabled aria-label="Statistics tournament group"></div>') +
       '<div class="card players-table-card">' +
       (preset ? '<div class="card-head"><h2>' + preset.label + '</h2><span class="mut small" id="pl-context"></span></div>' : '') +
-      (mode === '1v1-peak' || mode === '1v1' ? '<p class="players-footnote"><a href="' + SITE_ROOT + 'changes/">How provisional 1v1 Elo works</a></p>' : '') +
+      (preset && RATING_COLUMNS.includes(preset.sort)
+        ? '<p class="players-footnote"><a href="' + SITE_ROOT + 'changes/">How provisional Elo works</a></p>' : '') +
       '<div class="tbl-wrap" id="pl-table"></div>' +
       '<div class="player-list-actions"><button class="btn" id="pl-more">Show more</button>' +
       '<button class="btn" id="pl-all">Show all</button></div>' +
@@ -4170,14 +4177,14 @@
       'This archive tracks the skill players showed in the match itself. A completed match won without in-match cheating counts toward a player’s record here, ' +
       'even if TBC excluded the result for eligibility reasons. The original bracket links show TBC’s official rulings.</p></section>' +
       '<section class="card" id="rating-questions"><h2>Rating Q&amp;A</h2>' +
-      '<h3>How does provisional 1v1 Elo work?</h3>' +
-      '<p>Each full-weight match gives credit for another tenth of the distance from 1500. With five full-weight matches, an estimate of 1900 displays as 1700 and an estimate of 1100 displays as 1300. At ten matches, both estimates display in full.</p>' +
+      '<h3>How does provisional Elo work?</h3>' +
+      '<p>Overall and 1v1 Elo both start with a neutral rating of 1500. Each full-weight match gives credit for another tenth of the distance from 1500. With five full-weight matches, an estimate of 1900 displays as 1700 and an estimate of 1100 displays as 1300. At ten matches, both estimates display in full.</p>' +
       '<h3>What counts toward ten matches?</h3>' +
-      '<p>A rated 1v1 result counts as one match, and a forfeit counts as half. No-contest results carry zero weight. The red <strong>Low sample size</strong> warning appears below ten full-weight matches in the selected rating scope.</p>' +
+      '<p>Overall counts rated results across team sizes. The 1v1 ladder counts only rated 1v1 results. A completed result counts as one match per participant and a forfeit counts as half. No-contest results carry zero weight. The <strong>Low sample size</strong> warning appears below ten full-weight matches in the selected rating scope.</p>' +
       '<h3>What happens to my older ratings when I play again?</h3>' +
-      '<p>Your latest match count sets the credit for your whole 1v1 history. Each older rating still uses the match results available on its date. Each additional match gives those ratings more credit too. At ten, your current and older ratings all display in full.</p>' +
+      '<p>Your latest match count sets the credit for your whole history on each ladder. Each older rating still uses the match results available on its date. Each additional match gives those ratings more credit too. At ten, your current and older ratings all display in full.</p>' +
       '<h3>Which standings use these ratings?</h3>' +
-      '<p>The 1v1 leaderboard, Peak Elo, historical ranks and Peak Held use the displayed ratings. Overall Elo and match win probabilities use their existing calculations.</p></section>' +
+      '<p>Both ladders use sample-adjusted ratings for current and peak Elo, rating history, historical ranks, and time at peak rank. Bracket win chances come from the separate match prediction export.</p></section>' +
       cards +
       '<section class="card"><h2>How ratings use these edits</h2>' +
       '<p>Overall Elo and match win probabilities are estimates reconstructed from the original exports and the 2022–2024 edits. ' +
