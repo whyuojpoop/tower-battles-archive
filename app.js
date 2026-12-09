@@ -4,6 +4,7 @@
   const TBC = window.TBC;
   const $view = document.getElementById('view');
   const SITE_ROOT = new URL('.', document.currentScript.src).pathname;
+  const SITE_NAME = 'Tower Battles Tournament Rankings';
 
   /* ================= utilities ================= */
 
@@ -627,13 +628,14 @@
     closeEloPlayback = null;
     if (rankPreviewDialog?.open) rankPreviewDialog.close();
     setNav(key);
-    document.body.classList.toggle('rank-tracker-page', key === 'ranks');
-    document.title = fullTitleOverride || ((title ? title + ' — ' : '') + 'Tower Battles Tournament Archive');
+    document.title = fullTitleOverride || (title ? title + ' — ' + SITE_NAME : SITE_NAME);
     const currentUrl = location.origin + location.pathname;
     const canonical = document.querySelector('link[rel="canonical"]');
     const openGraphUrl = document.querySelector('meta[property="og:url"]');
+    const openGraphTitle = document.querySelector('meta[property="og:title"]');
     if (canonical) canonical.href = currentUrl;
     if (openGraphUrl) openGraphUrl.content = currentUrl;
+    if (openGraphTitle) openGraphTitle.content = document.title;
     closeVideoModal();
     if (playerMatchObserver) {
       playerMatchObserver.disconnect();
@@ -650,7 +652,7 @@
     window.scrollTo(0, 0);
     $view.innerHTML = html;
     if (['home', 'players', 'compare'].includes(key) && !$view.querySelector('.local-rating-note')) {
-      const heading = $view.querySelector('.player-name-row') || $view.querySelector('h1');
+      const heading = $view.querySelector('.home-lede, .p-sub') || $view.querySelector('h1');
       heading?.insertAdjacentHTML('afterend',
         '<p class="small mut local-rating-note">Match records include your edits. Ratings after the edited events are locally reconstructed estimates.</p>');
     }
@@ -791,6 +793,10 @@
 
   /* ---------- home ---------- */
 
+  function pageHeading(title, details = '') {
+    return '<header class="page-banner"><h1>' + esc(title) + '</h1>' + details + '</header>';
+  }
+
   function playersHref(view = '') {
     return SITE_ROOT + 'players/' + (view ? '?view=' + encodeURIComponent(view) : '');
   }
@@ -801,8 +807,8 @@
     const years = ARCHIVE_YEARS.map((year) =>
       '<a href="' + playersHref(year) + '"' + (view === String(year) ? active : '') + '>' + year + '</a>'
     ).join('');
-    return '<div class="page-head"><h1>Players &amp; Rankings</h1>' +
-      '<div class="section-links"><a href="' + SITE_ROOT + 'compare/">Compare players →</a></div></div>' +
+    return '<header class="page-banner page-banner-actions"><h1>Players &amp; Rankings</h1>' +
+      '<a class="btn" href="' + SITE_ROOT + 'compare/">Compare players →</a></header>' +
       '<nav aria-label="Players and rankings"><div class="tabs">' +
       '<a href="' + playersHref() + '"' + (viewingTable ? active : '') + '>Player table</a>' +
       '<a href="' + playersHref('best') + '"' + (view === 'best' ? active : '') + '>Elo history</a></div>' +
@@ -1055,7 +1061,7 @@
     const formats = [[false, 'Overall'], [true, '1v1']].map(([isSolo, label]) =>
       '<a href="' + ranksHref(isSolo) + '"' + (solo === isSolo ? ' aria-current="page"' : '') +
       '>' + label + '</a>').join('');
-    const html = '<section class="rank-hero" aria-labelledby="rank-title"><div class="rank-hero-copy">' +
+    const html = '<section class="page-banner rank-hero" aria-labelledby="rank-title"><div class="rank-hero-copy">' +
       '<h1 id="rank-title">' + title + '</h1>' +
       '<p>Track Elo ratings, rank cutoffs, and the players who held the top spot.</p></div>' +
       '<div class="rank-hero-art" aria-hidden="true"><img src="' + SITE_ROOT +
@@ -1284,8 +1290,8 @@
       ).join('') +
       '</div></div>';
 
-    let html = '<div class="home-top"><div class="home-hero">' +
-      '<h1>Tower Battles Tournament Archive</h1>' +
+    let html = '<header class="page-banner home-top"><div class="home-hero">' +
+      '<h1>' + SITE_NAME + '</h1>' +
       '<p class="home-lede">Brackets, results, player histories, and finals footage from Tower Battles tournaments (2018–present).</p>' +
       '<div class="home-stats">' +
       '<span><strong>' + num(TBC.groups.length) + '</strong> tournaments</span>' +
@@ -1294,7 +1300,7 @@
       '<span>·</span><span><strong>' + num(TBC.totalMatches) + '</strong> matches</span>' +
       '</div>' +
       '<div class="year-bar"><span>By year</span>' + yearChips + '</div>' +
-      '</div>' + videoStrip + '</div>';
+      '</div>' + videoStrip + '</header>';
 
     const latestCol = '<section>' +
       '<div class="section-head"><h2>Latest tournaments</h2>' +
@@ -1330,7 +1336,7 @@
           rows + '</tbody></table></div>' +
           '<p class="card-foot"><a href="' + playersHref() + '">Players &amp; rankings →</a><a href="' + SITE_ROOT + 'compare/">Compare →</a></p>');
       }).catch(() => {});
-    }, 'Tower Battles Tournament Archive');
+    });
   }
 
   /* ---------- rankings ---------- */
@@ -2357,7 +2363,7 @@
 
   function viewEvents() {
     const years = [...new Set(TBC.groups.map((g) => g.year))].sort((a, b) => b - a);
-    const html = '<h1>Tournaments</h1>' +
+    const html = pageHeading('Tournaments') +
       '<div class="filters">' +
       '<input type="search" id="ev-q" placeholder="Filter by title or player…" value="' + esc(eventsState.q) + '">' +
       '<select id="ev-year"><option value="">All years</option>' +
@@ -2523,13 +2529,13 @@
     metaBits.push('<a href="' + esc(t.url) + '" target="_blank" rel="noopener">Challonge ↗</a>');
 
     const titleText = g.tournaments.length > 1 ? g.title : t.title;
-    let html = '<div class="crumb"><a href="' + SITE_ROOT + 'events/">Tournaments</a> / <a href="' + playersHref(t.year) + '">' + t.year + '</a></div>' +
+    let html = '<header class="page-banner"><div class="crumb"><a href="' + SITE_ROOT + 'events/">Tournaments</a> / <a href="' + playersHref(t.year) + '">' + t.year + '</a></div>' +
       '<h1>' + esc(titleText) + '</h1>' +
-      '<div class="t-meta">' + metaBits.join('<span>·</span>') + '</div>';
+      '<div class="t-meta">' + metaBits.join('<span>·</span>') + '</div></header>';
 
     if (g.tournaments.length > 1) {
       html += '<div class="tabs t-tabs">' + g.tournaments.map((s) =>
-        '<a href="' + tournamentHref(s) + '"' + (s === t ? ' class="active"' : '') + '>' +
+        '<a href="' + tournamentHref(s) + '"' + (s === t ? ' class="active" aria-current="page"' : '') + '>' +
         esc(eventBracketChipLabel(g, s)) + '</a>').join('') + '</div>';
     }
 
@@ -2967,7 +2973,7 @@
     }
     subBits.push(activeText, profileText, '<a href="' + compareHref + '">Compare</a>');
 
-    let html = '<div class="crumb"><a href="' + SITE_ROOT + 'players/">Players</a></div>' +
+    let html = '<header class="page-banner"><div class="crumb"><a href="' + SITE_ROOT + 'players/">Players</a></div>' +
       '<div class="player-head">' +
       '<div class="player-head-main">' +
       avatarHtml(uid, 'large') +
@@ -2976,7 +2982,7 @@
       subBits.join(' · ') +
       '</div></div></div>' +
       '<div class="player-head-controls">' + scopeFilterHtml(playersState) + '</div>' +
-      '</div>';
+      '</div></header>';
 
     html += '<div class="kpis" id="player-kpis">' +
       statTile('Wins', num(a.wins.length), 'tournament brackets won', a.wins.length > 0) +
@@ -3795,7 +3801,7 @@
     loadCompareFromUrl();
     const solo = new URLSearchParams(location.search).get('format') === '1v1';
     const records = solo ? ONE_V_ONE_AGG : TBC.agg;
-    render('compare', 'Compare players', '<h1>Compare players</h1>' +
+    render('compare', 'Compare players', pageHeading('Compare players') +
       '<div class="card compare-controls"><label>Ratings <select id="compare-format"><option>All team sizes</option>' +
       '<option value="1v1"' + (solo ? ' selected' : '') + '>1v1 only</option></select></label>' + playerPickerHtml('compare-player', 'Add player') +
       '<div id="compare-list" class="compare-list"></div></div>' +
@@ -4052,7 +4058,7 @@
     const all = availableVideoPovs();
     const years = [...new Set(all.map(({ t }) => t.year))].sort((a, b) => b - a);
     const sizes = [...new Set(all.map(({ t }) => t.teamSize))].filter((s) => s !== 'unknown').sort();
-    const html = '<h1>Match videos</h1>' +
+    const html = pageHeading('Match videos') +
       '<div class="filters">' +
       '<input type="search" id="video-q" placeholder="Filter by player or tournament…" value="' + esc(videosState.q) + '">' +
       '<select id="video-year"><option value="">All years</option>' +
@@ -4156,9 +4162,9 @@
     }).join('');
 
     render('changes', 'Archive Changes',
-      '<h1>Archive changes</h1><p class="lede">This copy differs from Kan18’s published tournament data in ' +
+      pageHeading('Archive changes', '<p class="lede">This copy differs from Kan18’s published tournament data in ' +
       num(ARCHIVE_CHANGES.length) + ' brackets. The entries below show what changed and record the reason given for each local edit. ' +
-      '<a href="' + ORIGINAL_DATA + '">View the source data on GitHub ↗</a></p>' +
+      '<a href="' + ORIGINAL_DATA + '">View the source data on GitHub ↗</a></p>') +
       '<section class="card"><h2>How this archive counts wins</h2>' +
       '<p>TBC tournaments have eligibility rules that determine who may compete and which results count officially. ' +
       'This archive tracks the skill players showed in the match itself. A completed match won without in-match cheating counts toward a player’s record here, ' +
@@ -4181,7 +4187,8 @@
   /* ---------- 404 ---------- */
 
   function viewNotFound() {
-    render('', 'Not found', '<h1>Page not found</h1><p class="lede">That page doesn\'t exist. Try the <a href="' + SITE_ROOT + '">home page</a> or the search box above.</p>');
+    render('', 'Not found', pageHeading('Page not found',
+      '<p class="lede">That page doesn\'t exist. Try the <a href="' + SITE_ROOT + '">home page</a> or the search box above.</p>'));
   }
 
   /* ================= search ================= */
