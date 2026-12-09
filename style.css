@@ -1212,13 +1212,19 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 }
 .video-card-meta { color: var(--muted); font-size: 11.5px; }
 .video-elo:not([hidden]) {
-  display: inline-block;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 5px;
   color: var(--accent-ink);
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  vertical-align: middle;
 }
+.video-elo-value, .video-elo-tier { white-space: nowrap; }
+.video-elo-tier { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-2); }
+.video-elo-tier img { object-fit: contain; }
 .video-card-meta .video-elo:not([hidden]), .video-modal-kicker .video-elo:not([hidden]) { margin-left: 7px; }
 .video-card-meta .video-elo::before, .video-modal-kicker .video-elo::before {
   content: "·";

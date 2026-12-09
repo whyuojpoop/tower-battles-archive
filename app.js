@@ -235,7 +235,9 @@
           const left = t.parts[m.p1]?.members, right = t.parts[m.p2]?.members;
           if (!left?.length || !right?.length) continue;
           const players = [...new Set([...left, ...right])];
-          matches.set(matchEloKey(t, m), players.reduce((sum, uid) => sum + rating(uid), 0) / players.length);
+          const elo = players.reduce((sum, uid) => sum + rating(uid), 0) / players.length;
+          const tier = historicalEloTier(history, index, Math.round(elo));
+          matches.set(matchEloKey(t, m), {elo, tier});
         }
       }
       eventElo = {brackets, matches};
@@ -249,6 +251,21 @@
 
   function matchEloKey(t, m) {
     return t.ti + ':' + m.key;
+  }
+
+  function historicalEloTier(history, index, elo) {
+    if (index < 0) return null;
+    let count = 0, above = 0, tied = 0;
+    for (const [uid, row] of history.rows) {
+      const rating = row[index - row[1] + 2];
+      if (index < row[1] || rating == null || !TBC.players.has(uid)) continue;
+      count++;
+      if (rating > elo) above++;
+      else if (rating === elo) tied++;
+    }
+    if (!count) return null;
+    const place = Math.min(count, above + Math.floor(tied / 2) + 1);
+    return RANK_TIERS[rankAtPlace(place, rankSizes(count)).tier];
   }
 
   function averageBracketElo(indices, data) {
@@ -289,8 +306,15 @@
       slot.hidden = value == null;
     }
     for (const slot of root.querySelectorAll('[data-match-elo]')) {
-      const elo = eventElo.matches.get(slot.dataset.matchElo);
-      slot.textContent = elo == null ? 'Avg Elo unavailable' : num(Math.round(elo)) + ' avg Elo';
+      const rating = eventElo.matches.get(slot.dataset.matchElo);
+      if (rating) {
+        const {elo, tier} = rating;
+        slot.innerHTML = '<span class="video-elo-value">' + num(Math.round(elo)) + ' avg Elo</span>' +
+          (tier ? '<span class="video-elo-tier"><img src="' + SITE_ROOT + 'assets/ranks/' + tier.key +
+            '.png" width="19" height="19" alt=""> ' + tier.name + '</span>' : '');
+      } else {
+        slot.textContent = 'Avg Elo unavailable';
+      }
       slot.hidden = false;
     }
   }
@@ -1410,7 +1434,7 @@
     const videos = [];
     for (const item of availableVideoPovs()) {
       const key = matchEloKey(item.t, item.m);
-      const elo = data.matches.get(key);
+      const elo = data.matches.get(key)?.elo;
       if (!recent(item.t.date) || seen.has(key) || elo == null || !youtubeVideoSource(item.videos[0]?.[0])) continue;
       seen.add(key);
       videos.push({...item, elo, date:item.t.date});
@@ -4391,7 +4415,7 @@
       '<h3>Which standings use these ratings?</h3>' +
       '<p>Both ladders use sample-adjusted ratings for current and peak Elo, rating history, historical ranks, and time at peak rank. Bracket win chances come from the separate match prediction export.</p>' +
       '<h3>How are tournament difficulty and video Elo calculated?</h3>' +
-      '<p>Tournament difficulty averages entrant Elo before the event. The scale runs from 1.0 at 1,450 Elo to 10.0 at 1,800 Elo. A tournament with several brackets combines them by entrant count. Video Elo averages the players on both sides using the latest snapshot before the tournament. 1v1 brackets use 1v1 Elo, and team brackets use Overall Elo. Players without an earlier rating start at 1,500.</p></section>' +
+      '<p>Tournament difficulty averages entrant Elo before the event. The scale runs from 1.0 at 1,450 Elo to 10.0 at 1,800 Elo. A tournament with several brackets combines them by entrant count. Video Elo averages the players on both sides using the latest snapshot before the tournament. Its rank badge shows where that average falls on the same snapshot’s ladder. 1v1 brackets use 1v1 Elo, and team brackets use Overall Elo. Players without an earlier rating start at 1,500.</p></section>' +
       cards +
       '<section class="card"><h2>How ratings use these edits</h2>' +
       '<p>Overall Elo and match win probabilities are estimates reconstructed from the original exports and the 2022–2024 edits. ' +
