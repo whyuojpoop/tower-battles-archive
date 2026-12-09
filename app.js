@@ -201,6 +201,7 @@
     return ratingHistoryPromise;
   }
 
+  const TITLE_REFERENCE_ELO = 1750;
   let eventEloPromise;
   let eventElo;
 
@@ -219,7 +220,6 @@
       };
       const overallEnds = getEnds(overall), soloEnds = getEnds(solo);
       const brackets = new Map(), matches = new Map();
-      const ladderAverages = new Map();
       for (const t of TBC.tournaments) {
         const isSolo = t.teamSize === '1v1';
         const history = isSolo ? solo : overall;
@@ -228,24 +228,12 @@
         const start = firstDay && firstDay < t.date ? firstDay : t.date;
         const index = ends.findLastIndex(day => day < start);
         const rating = uid => ratingSeriesValue(history.rows, uid, index) ?? 1500;
-        const reference = (isSolo ? '1v1:' : 'all:') + index;
-        if (!ladderAverages.has(reference)) {
-          let sum = 0, count = 0;
-          for (const uid of history.rows.keys()) {
-            const elo = ratingSeriesValue(history.rows, uid, index);
-            if (elo == null || !TBC.players.has(uid)) continue;
-            sum += elo;
-            count++;
-          }
-          ladderAverages.set(reference, count ? sum / count : 1500);
-        }
-        const average = ladderAverages.get(reference);
         const elos = t.parts.map(part => {
           const players = [...new Set(part.members)];
           return players.length ? players.reduce((sum, uid) => sum + rating(uid), 0) / players.length : 1500;
         });
-        const odds = TBC.bracketTitleOdds(t, elos, average);
-        brackets.set(t.ti, {average, odds, total:odds.reduce((sum, p) => sum + p, 0)});
+        const odds = TBC.bracketTitleOdds(t, elos, TITLE_REFERENCE_ELO);
+        brackets.set(t.ti, {odds, total:odds.reduce((sum, p) => sum + p, 0)});
         for (const m of t.matches) {
           if (!m.videos) continue;
           const left = t.parts[m.p1]?.members, right = t.parts[m.p2]?.members;
@@ -299,14 +287,20 @@
     return odds < 0.001 ? '<0.1%' : (odds * 100).toFixed(1) + '%';
   }
 
+  function positionDifficulty(odds) {
+    const score = 1 + 4.5 * Math.log10(0.5 / Math.max(0.005, odds));
+    return Math.min(10, Math.max(1, score)).toFixed(1);
+  }
+
   function difficultyHtml(odds) {
     if (odds == null) return '';
     const level = odds < 0.05 ? 'hard' : odds < 0.15 ? 'moderate' : 'easy';
     const percent = esc(titleOddsText(odds));
-    const label = percent + ' average title chance for an average-Elo entrant';
+    const reference = num(TITLE_REFERENCE_ELO);
+    const label = percent + ' average title chance for a ' + reference + ' Elo entrant';
     return '<span class="difficulty difficulty-' + level + '" role="img" aria-label="' + label + '" title="' + label +
       '"><span class="difficulty-meter" aria-hidden="true"><i></i><i></i><i></i></span>' +
-      '<strong>' + percent + '</strong><span> title chance</span></span>';
+      '<strong>' + percent + '</strong><span> title chance at ' + reference + ' Elo</span></span>';
   }
 
   function difficultySlot(brackets) {
@@ -341,7 +335,12 @@
       const [ti, position] = slot.dataset.titlePosition.split(':').map(Number);
       const odds = eventElo.brackets.get(ti)?.odds[position];
       if (odds == null) continue;
-      slot.textContent = titleOddsText(odds);
+      const score = positionDifficulty(odds);
+      const percent = titleOddsText(odds);
+      const label = score + ' out of 10 difficulty and ' + percent + ' title chance from this starting slot at ' +
+        num(TITLE_REFERENCE_ELO) + ' Elo';
+      slot.innerHTML = '<strong>' + score + '/10</strong><span>' + esc(percent) + '</span>';
+      slot.title = label;
       slot.hidden = false;
     }
     for (const slot of root.querySelectorAll('[data-title-positions]')) {
@@ -352,12 +351,18 @@
         continue;
       }
       const positions = [...t.parts].sort((a, b) => (a.seed ?? a.pi + 1) - (b.seed ?? b.pi + 1));
-      replaceAvatarHtml(slot, '<p class="small mut">Title chance for a ' + num(Math.round(bracket.average)) +
-        ' Elo ' + (t.teamSize === '1v1' ? 'player' : 'team') + ' from each starting slot.</p>' +
+      replaceAvatarHtml(slot, '<p class="small mut">Each row shows how hard it would be for a <strong>' + num(TITLE_REFERENCE_ELO) +
+        ' Elo ' + (t.teamSize === '1v1' ? 'player' : 'team') + '</strong> to win the whole bracket from that starting slot. ' +
+        'A score of 1 is easiest and 10 is hardest.</p>' +
         '<div class="tbl-wrap title-positions-table" role="region" aria-label="Bracket position odds" tabindex="0">' +
-        '<table class="tbl"><thead><tr><th>Seed</th><th>Bracket entry</th><th class="num">Title chance</th></tr></thead><tbody>' +
-        positions.map(part => '<tr><td>' + esc(part.seed ?? part.pi + 1) + '</td><td>' + eventEntryHtml(part) +
-          '</td><td class="num">' + esc(titleOddsText(bracket.odds[part.pi])) + '</td></tr>').join('') +
+        '<table class="tbl"><thead><tr><th>Difficulty (1–10)</th><th>Seed</th><th>Bracket entry</th>' +
+        '<th class="num">Title chance</th></tr></thead><tbody>' +
+        positions.map(part => {
+          const odds = bracket.odds[part.pi];
+          return '<tr><td class="position-score"><strong>' + positionDifficulty(odds) + '/10</strong></td>' +
+            '<td>' + esc(part.seed ?? part.pi + 1) + '</td><td>' + eventEntryHtml(part) +
+            '</td><td class="num">' + esc(titleOddsText(odds)) + '</td></tr>';
+        }).join('') +
         '</tbody></table></div>');
     }
   }
@@ -593,10 +598,14 @@
       } else {
         nameHtml = '<span class="mname mut">' + (m.st === 0 ? '—' : 'TBD') + '</span>';
       }
+      const startingSlot = pi >= 0 && (t.type === 'RR' || t.hasGroups
+        ? (!t.hasGroups || m.isGroup) && t.matches.find(candidate =>
+          (!t.hasGroups || candidate.isGroup) && (candidate.p1 === pi || candidate.p2 === pi)) === m
+        : m.round > 0 && (side ? m.pr2 : m.pr1) == null);
       return '<div class="mrow' + (isWin ? ' mwin' : '') + '"' +
         (pi < 0 ? '' : prediction ? probabilityAttrs(prediction[side], rounded[side]) : ' data-prob="—" data-prob-unavailable="true"') + '>' +
-        nameHtml + (pi >= 0 && m.round > 0 && !t.hasGroups && t.type !== 'RR' && (side ? m.pr2 : m.pr1) == null
-          ? '<span class="title-position-odds" hidden title="Average entrant’s title chance from this starting slot" data-title-position="' +
+        nameHtml + (startingSlot
+          ? '<span class="title-position-odds" hidden data-title-position="' +
             t.ti + ':' + pi + '"></span>' : '') + videoButtonHtml(t, m, side, false) +
         '<span class="mscore">' + scHtml + '</span></div>';
     }).join('');
@@ -2939,14 +2948,16 @@
     }
 
     html += '<section class="card section" aria-labelledby="title-positions-heading">' +
-      '<div class="card-head"><h2 id="title-positions-heading">Title odds by bracket position</h2>' +
+      '<div class="card-head"><h2 id="title-positions-heading">Difficulty by bracket position</h2>' +
       difficultySlot([t]) + '</div><div data-title-positions="' + t.ti + '">Loading title odds…</div></section>';
 
     const predictedMatches = t.matches.filter((m) => Number.isFinite(MATCH_PREDICTIONS[t.slug]?.[m.key])).length;
+    html += '<p class="small mut bracket-position-key">At the left of each starting slot, the top number is difficulty out of 10. ' +
+      'The percentage below is the estimated chance for a ' + num(TITLE_REFERENCE_ELO) + ' Elo entrant to win the whole bracket.</p>';
     if (predictedMatches) {
       html += '<div class="bracket-options"><label class="prediction-toggle" ' +
         'title="Archive probabilities with modeled adjustments for local results">' +
-        '<input id="prediction-toggle" type="checkbox"> Estimated win chances</label></div>';
+        '<input id="prediction-toggle" type="checkbox"> Show single-match win chances</label></div>';
     }
 
     if (t.type === 'RR') {
@@ -4520,7 +4531,9 @@
       '<h3>Which standings use these ratings?</h3>' +
       '<p>Both ladders use sample-adjusted ratings for current and peak Elo, rating history, historical ranks, and time at peak rank. Bracket win chances come from the separate match prediction export.</p>' +
       '<h3>How are tournament difficulty and video Elo calculated?</h3>' +
-      '<p>For each starting position, the model replaces the original entry with an average-Elo player or team and estimates the chance of winning the title based on the bracket and the other entries’ pre-tournament Elo. Difficulty is the average of all starting positions’ title chances. A lower chance means a harder field. A tournament with multiple brackets averages all of their positions.</p>' +
+      '<p>For each starting position, the model replaces the original entry with a ' + num(TITLE_REFERENCE_ELO) +
+      ' Elo player or team and estimates the chance of winning the title based on the bracket and the other entries’ pre-tournament Elo. Difficulty is the average of all starting positions’ title chances. A lower chance means a harder field. A tournament with multiple brackets averages all of their positions.</p>' +
+      '<p>The position difficulty score uses a logarithmic scale. A 50% title chance scores 1.0, a 5% chance scores 5.5, and a 0.5% chance scores 10.0. Scores stay within 1–10.</p>' +
       '<p>The model uses the archived match paths for elimination brackets. It simulates double-elimination, round-robin, and group-stage outcomes, giving players tied on round-robin wins an equal chance to advance or take the title.</p>' +
       '<p>Video Elo averages both sides using the latest snapshot before the tournament. Its rank badge shows where that average falls on the same snapshot’s ladder. 1v1 brackets use 1v1 Elo, and team brackets use Overall Elo. Players without an earlier rating start at 1,500.</p></section>' +
       cards +

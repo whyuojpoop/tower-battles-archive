@@ -933,14 +933,23 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 .t-tabs > a { display: inline-flex; align-items: center; gap: 6px; }
 .title-positions-table { max-height: 17rem; overflow: auto; }
 .title-positions-table thead { position: sticky; top: 0; z-index: 1; }
+.title-positions-table .position-score { color: var(--accent-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bracket-position-key { margin: 12px 0; }
 .title-position-odds:not([hidden]) {
-  align-self: center;
+  display: grid;
+  align-content: center;
+  justify-items: center;
   flex: none;
-  margin-inline-end: 4px;
-  color: var(--accent-ink);
-  font-size: 10px;
+  min-width: 38px;
+  padding-inline: 3px;
+  border-inline-end: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
+.title-position-odds strong { color: var(--accent-ink); font-size: 10px; }
 .champ-card {
   background: var(--gold-wash);
   border: 1px solid transparent;
