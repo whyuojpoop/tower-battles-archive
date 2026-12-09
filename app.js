@@ -615,7 +615,10 @@
 
   function setNav(key) {
     document.querySelectorAll('#site-nav a').forEach((a) => {
-      a.classList.toggle('active', a.getAttribute('data-nav') === key);
+      const active = a.dataset.nav === key;
+      a.classList.toggle('active', active);
+      if (active) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
     });
   }
 
@@ -624,6 +627,7 @@
     closeEloPlayback = null;
     if (rankPreviewDialog?.open) rankPreviewDialog.close();
     setNav(key);
+    document.body.classList.toggle('rank-tracker-page', key === 'ranks');
     document.title = fullTitleOverride || ((title ? title + ' — ' : '') + 'Tower Battles Tournament Archive');
     const currentUrl = location.origin + location.pathname;
     const canonical = document.querySelector('link[rel="canonical"]');
@@ -1045,67 +1049,86 @@
   }
 
   function viewRanks() {
+    const title = 'Tower Battles Rank Tracker';
     const solo = new URLSearchParams(location.search).get('format') === '1v1';
-    const html = '<div class="section-head rank-page-head"><h1>Elo ranks</h1><label>Ratings <select id="rank-format">' +
-      '<option value="all">Overall</option><option value="1v1"' + (solo ? ' selected' : '') +
-      '>1v1 only</option></select></label></div><div id="rank-data"><p class="mut">Loading Elo ranks…</p></div>';
-    render('ranks', 'Elo Ranks & Distribution', html, root => {
+    const restoreFormatFocus = document.activeElement.closest('.rank-format') !== null;
+    const formats = [[false, 'Overall'], [true, '1v1']].map(([isSolo, label]) =>
+      '<a href="' + ranksHref(isSolo) + '"' + (solo === isSolo ? ' aria-current="page"' : '') +
+      '>' + label + '</a>').join('');
+    const html = '<section class="rank-hero" aria-labelledby="rank-title"><div class="rank-hero-copy">' +
+      '<h1 id="rank-title">' + title + '</h1>' +
+      '<p>Track Elo ratings, rank cutoffs, and the players who held the top spot.</p></div>' +
+      '<div class="rank-hero-art" aria-hidden="true"><img src="' + SITE_ROOT +
+      'assets/ranks/void-1.png?v=2" width="256" height="256" alt=""></div></section>' +
+      '<div class="rank-toolbar"><nav class="rank-format" aria-label="Rating ladder">' + formats + '</nav>' +
+      '<p id="rank-snapshot" role="status">Loading ratings…</p></div><div id="rank-data"></div>';
+    render('ranks', title, html, root => {
       const body = root.querySelector('#rank-data');
-      root.querySelector('#rank-format').onchange = event =>
-        navigate(ranksHref(event.target.value === '1v1'));
+      const snapshot = root.querySelector('#rank-snapshot');
+      if (restoreFormatFocus) root.querySelector('.rank-format [aria-current="page"]').focus();
       loadRatingHistory(solo).then(data => {
         if (!body.isConnected) return;
         const history = rankHistory(data);
         const standings = history.latest;
-        if (!standings.length) { body.textContent = 'No rated players in this format.'; return; }
+        if (!standings.length) {
+          snapshot.textContent = 'No rated players in this format.';
+          return;
+        }
+        const snapshotDate = data.snapshots.at(-1)[1];
+        snapshot.innerHTML = '<strong>' + num(standings.length) + ' rated players</strong>' +
+          '<span aria-hidden="true"> · </span><time datetime="' + esc(snapshotDate) + '">' +
+          esc(fmtDate(snapshotDate)) + '</time>';
         const sizes = rankSizes(standings.length);
-        const podium = ['Gold', 'Silver', 'Bronze'].map((name, index) => {
-          const row = standings[index];
-          const color = ['#f4cb65', '#d3dce4', '#b87853'][index];
-          return '<article class="card rank-tier-card rank-podium-card" style="--rank-color:' + color + '">' +
-            rankBadgeHtml({tier:VOID_TIER, place:index + 1}, 'rank-badge-large', name) +
-            (row ? '<strong class="rank-tier-elo">' + esc(playerName(row.uid)) + '</strong>' +
-              '<span>' + num(row.current) + ' Elo</span>' : '') + '</article>';
+        const query = solo ? '?format=1v1' : '?format=all';
+        const podium = standings.slice(0, 3).map((row, index) => {
+          const place = index + 1;
+          return '<li class="rank-podium-row"><span class="rank-podium-place" aria-hidden="true">#' + place + '</span>' +
+            rankBadgeHtml(row.rank) + '<div class="rank-podium-player">' +
+            playerLink(row.uid, query) + '<span>' + num(row.current) + ' Elo</span></div></li>';
         }).join('');
+        const formatPct = ratio => (ratio * 100).toLocaleString('en-US', {maximumFractionDigits:2}) + '%';
+        let end = standings.length;
         const bands = RANK_TIERS.map((tier, index) => {
           const count = sizes[index];
-          const end = standings.length - sizes.slice(0, index).reduce((a, b) => a + b, 0);
+          const start = end - count;
           const lower = (standings.length - end) / standings.length;
-          const upper = lower + count / standings.length;
-          const formatPct = ratio => (ratio * 100).toLocaleString('en-US', {maximumFractionDigits:2}) + '%';
-          const low = standings[end - 1]?.current, high = standings[end - count]?.current;
-          const elo = !count ? '–' : low === high ? num(low) : num(low) + '–' + num(high);
+          const upper = (standings.length - start) / standings.length;
+          const low = standings[end - 1]?.current, high = standings[start]?.current;
+          const elo = !count ? 'No rated players' : (low === high ? num(low) : num(low) + '–' + num(high)) + ' Elo';
+          end = start;
           return '<article class="card rank-tier-card" style="--rank-color:' + tier.color + '">' +
-            rankBadgeHtml({tier:index}, 'rank-badge-large') + '<h3>' + tier.name + '</h3>' +
-            '<strong class="rank-tier-elo">' + elo + (count ? ' Elo' : '') + '</strong>' +
-            (count && index >= NECROLORD_TIER ? '<span>Places #' + (end - count + 1) + '–#' + end + '</span>' : '') +
-            '<span>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</span>' +
-            '<span>' + num(count) + ' players · ' + formatPct(count / standings.length) + '</span>' +
-            '</article>';
+            '<div class="rank-tier-art">' + rankBadgeHtml({tier:index}, 'rank-badge-large') + '</div>' +
+            '<div class="rank-tier-details"><h3>' + tier.name + '</h3>' +
+            '<p class="rank-tier-elo">' + elo + '</p>' +
+            '<p>' + num(count) + (count === 1 ? ' player' : ' players') + ' · ' + formatPct(count / standings.length) + '</p>' +
+            '<p>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</p>' +
+            (count && index >= NECROLORD_TIER ? '<p>Places #' + (start + 1) + '–#' + (start + count) + '</p>' : '') +
+            '</div></article>';
         }).join('');
         const reigns = [...history.byPlayer.entries()].filter(([, series]) => series.at(-1).wasOne)
           .map(([uid, series]) => ({uid, days:series.at(-1).totalOne}))
           .sort((a, b) => b.days - a.days || playerName(a.uid).localeCompare(playerName(b.uid)));
-        const query = solo ? '?format=1v1' : '?format=all';
-        replaceAvatarHtml(body, '<p class="lede">' + num(standings.length) + ' rated players · ' +
-          esc(fmtDate(data.snapshots.at(-1)[1])) + '</p>' +
-          '<div class="rank-tier-grid">' + bands + '</div>' +
-          '<div class="rank-tier-grid rank-podium-grid" aria-label="Gold, silver and bronze for the top three">' +
-          podium + '</div>' +
-          '<section class="card section rank-distribution"><h2>Elo distribution</h2>' + rankDistributionLine(standings) +
-          '<p class="mut small">Void Sovereign covers the top ' + VOID_PLACES + ' places. Necrolord starts at #' +
-          (VOID_PLACES + 1) + ' and covers about 2% of the ladder. Recruit targets 70%, Phantom 7.5%, and Warlord fills the remaining places. ' +
-          'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap.</p></section>' +
-          '<section class="card section"><div class="section-head"><h2>Most time at #1</h2></div>' +
+        replaceAvatarHtml(body,
+          '<section class="rank-section" aria-labelledby="rank-tiers-title"><h2 id="rank-tiers-title">Rank tiers</h2>' +
+          '<div class="rank-tier-grid">' + bands + '</div></section>' +
+          '<div class="rank-overview rank-section">' +
+          '<section class="card rank-distribution"><h2>Elo distribution</h2>' +
+          '<p class="rank-chart-label">Players per Elo range</p>' + rankDistributionLine(standings) +
+          '<details class="rank-rules"><summary>How ranks are assigned</summary>' +
+          '<p>Void Sovereign covers the top ' + VOID_PLACES + ' places. Necrolord starts at #' + (VOID_PLACES + 1) +
+          ' and covers about 2% of the ladder. Recruit targets 70%, Phantom 7.5%, and Warlord fills the remaining places. ' +
+          'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap.</p></details></section>' +
+          '<section class="card rank-podium"><h2>Current top three</h2><ol>' + podium + '</ol></section></div>' +
+          '<section class="card rank-section rank-reigns"><h2>Most time at #1</h2>' +
           '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Total time at #1</th></tr></thead><tbody>' +
           reigns.map(row => '<tr><td>' + playerWithAvatar(row.uid, query) + '</td><td class="num">' +
             rankDays(row.days) + '</td></tr>').join('') + '</tbody></table></div>' +
           '<p class="mut small">Ranks are measured after each tournament. Peak rank held adds all time spent at a player’s best tier, ' +
           'or at their exact best Necrolord or Void place. Time is measured through the latest tournament snapshot.</p></section>');
       }).catch(() => {
-        if (body.isConnected) body.textContent = 'Rank history could not be loaded.';
+        if (snapshot.isConnected) snapshot.textContent = 'Rank history could not be loaded.';
       });
-    });
+    }, title);
   }
 
   function recentFinalsVideoCards(count) {
@@ -3206,7 +3229,7 @@
           rankPanel.hidden = false;
           rankPanel.innerHTML = '<div class="section-head"><h2>' + (solo ? '1v1 rank' : 'Overall rank') +
             '</h2><div class="section-links"><a href="' + ranksHref(solo) +
-            '">Ranks &amp; distribution →</a></div></div><dl class="player-rank-stats">' +
+            '">Rank tracker →</a></div></div><dl class="player-rank-stats">' +
             '<div><dt>Current Elo</dt><dd>' + rankEloHtml(summary.current, ranked.rank) + '</dd></div>' +
             '<div><dt>' + (solo ? ADJUSTED_PEAK_LABEL : 'Peak Elo') + '</dt><dd>' +
             rankEloHtml(summary.peak, ranked.peak, solo ? 'Best historical rank' : '') +
