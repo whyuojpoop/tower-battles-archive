@@ -871,8 +871,8 @@
     for (let tier = VOID_TIER; tier >= 0; tier--) {
       cutoff += sizes[tier];
       if (place <= cutoff) {
-        // Only Void measures time held at an exact place.
-        return {tier, place, strength:tier + (tier === VOID_TIER ? (VOID_PLACES - place) / VOID_PLACES : 0)};
+        // Within numbered tiers, the smallest place has the highest strength.
+        return {tier, place, strength:tier + (tier >= NECROLORD_TIER ? 1 / place : 0)};
       }
     }
     return null;
@@ -900,13 +900,11 @@
         const series = byPlayer.get(item.uid);
         const previous = series.at(-1);
         const best = !previous || rank.strength > previous.peak.strength;
-        const betterNecrolordPlace = !best && rank.tier === NECROLORD_TIER &&
-          previous.peak.tier === NECROLORD_TIER && rank.place < previous.peak.place;
         const held = previous && previous.rank.strength === previous.peak.strength ? gap : 0;
         const numberOne = previous?.rank.place === 1 ? gap : 0;
         series.push({
           rank,
-          peak:best || betterNecrolordPlace ? rank : previous.peak,
+          peak:best ? rank : previous.peak,
           peakHeld:best ? 0 : previous.peakHeld + held,
           totalOne:(previous?.totalOne ?? 0) + numberOne,
           wasOne:rank.place === 1 || previous?.wasOne,
@@ -1086,7 +1084,7 @@
           reigns.map(row => '<tr><td>' + playerWithAvatar(row.uid, query) + '</td><td class="num">' +
             rankDays(row.days) + '</td></tr>').join('') + '</tbody></table></div>' +
           '<p class="mut small">Ranks are measured after each tournament. Peak rank held adds all time spent at a player’s best tier, ' +
-          'or at their exact best Void place. Time is measured through the latest tournament snapshot.</p></section>');
+          'or at their exact best Necrolord or Void place. Time is measured through the latest tournament snapshot.</p></section>');
       }).catch(() => {
         if (body.isConnected) body.textContent = 'Rank history could not be loaded.';
       });
@@ -3305,7 +3303,7 @@
     { key: 'streak', label: 'Best streak', num: true, get: streakValue, html: (a) => num(streakValue(a)), title: 'Configured with the streak settings above the table' },
     { key: 'rating', label: 'Current Elo', num: true, title: 'Estimated Elo and rank at the selected snapshot' },
     { key: 'peakrating', label: 'Peak Elo', num: true, title: 'Highest Elo and best rank reached by the selected snapshot' },
-    { key: 'rankheld', label: 'Peak rank held', num: true, title: 'Total time at the highest tier or the exact best Void place' },
+    { key: 'rankheld', label: 'Peak rank held', num: true, title: 'Total time at the highest tier or the exact best Necrolord or Void place' },
     { key: 'last', label: 'Last seen', num: true, get: (a) => a.last, html: (a) => '<span class="mut small nowrap">' + esc(fmtDate(a.last)) + '</span>' },
   ];
 
