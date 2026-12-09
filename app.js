@@ -1257,6 +1257,13 @@
     return series[index - data.rows.get(uid)[1]] || null;
   }
 
+  function profilePeakRank(historicalPeak, current) {
+    if (current && !current.inactive && current.rank.strength > (historicalPeak?.strength ?? -Infinity)) {
+      return current.rank;
+    }
+    return historicalPeak;
+  }
+
   function rankBadgeHtml(rank, extraClass = '', context = '') {
     if (!rank) return '';
     const tier = RANK_TIERS[rank.tier];
@@ -3667,19 +3674,19 @@
       const headerRanks = root.querySelector('#player-header-ranks');
       Promise.all([loadRatingHistory(false), loadRatingHistory(true)]).then(([overallData, soloData]) => {
         if (!headerRanks.isConnected) return;
-        const badges = [
-          ['Current', 'Overall', overallData],
-          ['Peak', 'Overall', overallData],
-          ['Current', '1v1', soloData],
-          ['Peak', '1v1', soloData],
-        ].map(([kind, scope, data]) => {
-          const current = kind === 'Current' ? currentLadder(data).byPlayer.get(uid) : null;
-          const rank = kind === 'Current' ? current?.rank : playerRankAt(data, uid)?.peak;
-          if (!rank) return '';
-          const caption = kind + ' ' + scope;
-          return '<span class="player-rank-badge">' +
-            rankBadgeHtml(rank, 'rank-badge-profile', caption + (current?.inactive ? ' would-be rank' : ' rank')) +
-            '<span class="player-rank-badge-label">' + caption + '</span></span>';
+        const badges = [['Overall', overallData], ['1v1', soloData]].map(([scope, data]) => {
+          const current = currentLadder(data).byPlayer.get(uid);
+          const peak = profilePeakRank(playerRankAt(data, uid)?.peak, current);
+          return [['Current ' + scope, current?.rank, current?.inactive], ['Peak ' + scope, peak, false]]
+            .map(([caption, rank, inactive]) => {
+              if (!rank) return '';
+              const art = inactive
+                ? '<span class="rank-badge-profile profile-inactive-rank-art">' + inactiveEloHtml(current) + '</span>'
+                : rankBadgeHtml(rank, 'rank-badge-profile', caption + ' rank');
+              return '<span class="player-rank-badge">' + art +
+                '<span class="player-rank-badge-label">' + caption + '</span>' +
+                (inactive ? '<span class="profile-rank-inactive-label">Inactive</span>' : '') + '</span>';
+            }).join('');
         }).join('');
         if (badges) {
           headerRanks.innerHTML = badges;
@@ -3703,17 +3710,19 @@
         const current = currentLadder(data).byPlayer.get(uid);
         const inactive = inactiveEloHtml(current);
         if (summary && ranked) {
+          const peak = profilePeakRank(ranked.peak, current);
           const rankPanel = root.querySelector('#player-ranks');
           rankPanel.hidden = false;
           rankPanel.innerHTML = '<div class="section-head"><h2>' + (solo ? '1v1 rank' : 'Overall rank') +
             '</h2><div class="section-links"><a href="' + ranksHref(solo) +
             '">Rank tracker →</a></div></div><dl class="player-rank-stats">' +
-            '<div><dt>Current Elo</dt><dd>' + rankEloHtml(summary.current, current?.rank,
-              current?.inactive ? 'Would-be current rank' : '', current) + '</dd></div>' +
+            '<div><dt>Current Elo</dt><dd>' + rankEloHtml(summary.current, current?.inactive ? null : current?.rank) +
+            (inactive ? '<span class="profile-rank-inactive-label profile-rank-status">' + inactive + 'Inactive</span>' : '') +
+            '</dd></div>' +
             '<div><dt>' + (solo ? ADJUSTED_PEAK_LABEL : 'Peak Elo') + '</dt><dd>' +
-            rankEloHtml(summary.peak, ranked.peak, solo ? 'Best historical rank' : '') +
+            rankEloHtml(summary.peak, peak, 'Peak rank') +
             (summary.lowRatingSample ? '<div>' + lowRatingSampleHtml() + '</div>' : '') + '</dd></div>' +
-            '<div><dt>Peak rank held</dt><dd>' + rankDays(ranked.peakHeld) + '</dd></div></dl>';
+            '<div><dt>Peak rank held</dt><dd>' + rankDays(peak === ranked.peak ? ranked.peakHeld : 0) + '</dd></div></dl>';
         }
         if (initialRating) {
           root.querySelector('#player-kpi-elo')?.insertAdjacentHTML('afterend', inactive);
