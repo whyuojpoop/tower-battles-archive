@@ -486,7 +486,8 @@
     return {nodes, finalIndex, winnersSide:prior(final, 0)?.round > 0 ? 0 : 1};
   }
 
-  function singleEliminationOdds(plan, elos, averageElo) {
+  // With a reference rating, estimate each slot's odds after replacing its entrant.
+  function singleEliminationOdds(plan, elos, referenceElo) {
     const win = (a, b) => 1 / (1 + 10 ** ((b - a) / 400));
     const distributions = [];
     const distribution = ref => ref.node == null ? (ref.entry < 0 ? [] : [[ref.entry, 1]]) : distributions[ref.node];
@@ -507,7 +508,11 @@
       distributions.push([...combined]);
     }
     const odds = Array(elos.length).fill(0);
-    const beat = dist => dist.length ? dist.reduce((sum, [entry, chance]) => sum + chance * win(averageElo, elos[entry]), 0) : 1;
+    if (referenceElo == null) {
+      for (const [entry, chance] of distributions[plan.finalIndex]) odds[entry] = chance;
+      return odds;
+    }
+    const beat = dist => dist.length ? dist.reduce((sum, [entry, chance]) => sum + chance * win(referenceElo, elos[entry]), 0) : 1;
     function visit(ref, chance) {
       if (ref.node == null) {
         if (ref.entry >= 0) odds[ref.entry] = chance;
@@ -521,23 +526,24 @@
     return odds;
   }
 
-  function bracketTitleOdds(t, elos, averageElo) {
+  function bracketTitleOdds(t, elos, referenceElo) {
     if (elos.length < 2) return elos.length ? [1] : [];
     const plan = t.type !== 'RR' && !t.hasGroups ? eliminationPlan(t) : null;
-    if (plan && t.type === 'SE') return singleEliminationOdds(plan, elos, averageElo);
+    if (plan && t.type === 'SE') return singleEliminationOdds(plan, elos, referenceElo);
 
     const win = (a, b) => 1 / (1 + 10 ** ((b - a) / 400));
     if (t.type === 'DE' && elos.length === 2) {
-      return elos.map((_, i) => {
-        const p = win(averageElo, elos[1 - i]);
+      return elos.map((elo, i) => {
+        const p = win(referenceElo ?? elo, elos[1 - i]);
         return p * p * (3 - 2 * p);
       });
     }
     const count = elos.length;
-    const averageWins = elos.map(elo => win(averageElo, elo));
+    const useReference = referenceElo != null;
+    const referenceWins = useReference ? elos.map(elo => win(referenceElo, elo)) : [];
     const matchup = elos.map(a => elos.map(b => win(a, b)));
-    const trials = 2048;
-    const odds = [];
+    const trials = useReference ? 2048 : 8192;
+    const odds = Array(count).fill(0);
     const tables = new Map();
     const all = elos.map((_, index) => index);
     if (!plan) {
@@ -563,7 +569,8 @@
       }
     }
 
-    for (let position = 0; position < count; position++) {
+    const positions = useReference ? all : [-1];
+    for (const position of positions) {
       let seed = Math.imul(t.ti + 1, 0x9e3779b1) >>> 0;
       const random = () => {
         seed ^= seed << 13;
@@ -571,7 +578,9 @@
         seed ^= seed << 5;
         return (seed >>> 0) / 4294967296;
       };
-      const chance = (a, b) => a === position ? averageWins[b] : b === position ? 1 - averageWins[a] : matchup[a][b];
+      const chance = useReference
+        ? (a, b) => a === position ? referenceWins[b] : b === position ? 1 - referenceWins[a] : matchup[a][b]
+        : (a, b) => matchup[a][b];
       const winners = new Int16Array(plan?.nodes.length ?? 0);
       const losers = new Int16Array(winners.length);
       const wins = new Int16Array(count);
@@ -589,7 +598,6 @@
         }
         return leader;
       }
-      let titles = 0;
       for (let i = 0; i < trials; i++) {
         let champion;
         if (plan) {
@@ -607,11 +615,10 @@
           champion = finalists[0];
           if (finalists.length > 1 && random() >= chance(champion, finalists[1])) champion = finalists[1];
         }
-        if (champion === position) titles++;
+        if (!useReference || champion === position) odds[champion]++;
       }
-      odds.push(titles / trials);
     }
-    return odds;
+    return odds.map(titles => titles / trials);
   }
 
   const totalMatches = tournaments.reduce((n, t) => n + t.matches.length, 0);

@@ -797,6 +797,13 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.position-difficulty {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .difficulty-easy { color: var(--win); }
 .difficulty-hard { color: var(--loss); }
 .difficulty-meter {
@@ -933,7 +940,6 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 .t-tabs > a { display: inline-flex; align-items: center; gap: 6px; }
 .title-positions-table { max-height: 17rem; overflow: auto; }
 .title-positions-table thead { position: sticky; top: 0; z-index: 1; }
-.title-positions-table .position-score { color: var(--accent-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bracket-position-key { margin: 12px 0; }
 .title-position-odds:not([hidden]) {
   display: grid;
@@ -949,7 +955,11 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.title-position-odds strong { color: var(--accent-ink); font-size: 10px; }
+.title-position-odds strong { font-size: 10px; }
+.title-position-odds .difficulty-meter { height: 8px; gap: 1px; }
+.title-position-odds .difficulty-meter i { width: 2px; height: 3px; }
+.title-position-odds .difficulty-meter i:nth-child(2) { height: 5px; }
+.title-position-odds .difficulty-meter i:nth-child(3) { height: 7px; }
 .champ-card {
   background: var(--gold-wash);
   border: 1px solid transparent;
