@@ -345,19 +345,18 @@
   const agg = aggregatesFor('all', 'all');
 
   const SOLO_ELO_CENTER = 1500;
-  const FULL_WEIGHT_SOLO_PEAK_MATCHES = 10;
+  const FULL_WEIGHT_SOLO_MATCHES = 10;
   const soloHistoryCache = new Map();
   function soloRatingHistory(version = 'all') {
     if (soloHistoryCache.has(version)) return soloHistoryCache.get(version);
     const snapshots = [], rows = [], strengths = [], games = [];
-    const matchSupport = [], peakCandidates = new Map(), fullPeakSupportSnapshots = new Map();
+    const matchSupport = [];
     const indices = new Map();
     const eloScale = 400 / Math.log(10);
     function indexOf(uid) {
       if (!indices.has(uid)) {
         indices.set(uid, rows.length);
         rows.push([uid, snapshots.length - 1]);
-        peakCandidates.set(uid, [uid, snapshots.length - 1]);
         strengths.push(0);
         matchSupport.push(0);
       }
@@ -404,20 +403,20 @@
         }
         if (maxStep < 1e-7) break;
       }
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        const rating = Math.round(SOLO_ELO_CENTER + strengths[i] * eloScale);
-        row.push(rating);
-        // Peak Elo uses only the results available at this snapshot.
-        const support = Math.min(1, matchSupport[i] / FULL_WEIGHT_SOLO_PEAK_MATCHES);
-        if (support === 1 && !fullPeakSupportSnapshots.has(row[0])) {
-          fullPeakSupportSnapshots.set(row[0], snapshots.length - 1);
-        }
-        const excess = Math.max(0, rating - SOLO_ELO_CENTER);
-        peakCandidates.get(row[0]).push(Math.round(rating - excess * (1 - support)));
+      for (let i = 0; i < rows.length; i++) rows[i].push(Math.round(SOLO_ELO_CENTER + strengths[i] * eloScale));
+    }
+    // The archive's current sample size sets confidence for the entire rating history.
+    // Each underlying rating still uses only the outcomes available at its snapshot.
+    const ratingConfidence = new Map();
+    for (const [i, row] of rows.entries()) {
+      const support = matchSupport[i] / FULL_WEIGHT_SOLO_MATCHES;
+      if (support >= 1) continue;
+      ratingConfidence.set(row[0], support);
+      for (let offset = 2; offset < row.length; offset++) {
+        row[offset] = Math.round(SOLO_ELO_CENTER + (row[offset] - SOLO_ELO_CENTER) * support);
       }
     }
-    const history = {snapshots, players: rows, peakCandidates, fullPeakSupportSnapshots, solo: true, version, encoding: 'absolute'};
+    const history = {snapshots, players: rows, ratingConfidence, solo: true, version, encoding: 'absolute'};
     soloHistoryCache.set(version, history);
     return history;
   }
