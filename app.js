@@ -3836,7 +3836,6 @@
     const adjustedPeak = solo;
     const period = year ? String(year) : '';
     const yearTitle = year ? year + (solo ? ' 1v1' : '') + ' rankings' : '';
-    const hasInactiveFilter = currentLeaderboard || (!preset && !year);
     const emptyPeriod = year && !TBC.aggregatesFor('all', teamSize, null, year).size;
     const ratingColumnsVisible = () => !preset && !emptyPeriod && RATING_COLUMNS.some(key => state.visible.has(key));
     const focusSelection = playerBrowseFocus(!preset);
@@ -3844,9 +3843,8 @@
       '<div class="filters player-search">' +
       '<input type="search" id="pl-q" aria-label="Search players" placeholder="Search players…" value="' + esc(state.q) + '">' +
       (preset ? '' : playerBrowseControls(period, solo, true)) +
-      (hasInactiveFilter ? '<label class="filter-toggle" id="pl-inactive-filter"' +
-        (currentLeaderboard ? '' : ' hidden') + '><input id="pl-show-inactive" type="checkbox" aria-controls="pl-table"> ' +
-        'Show inactive players</label>' : '') +
+      '<label class="filter-toggle" id="pl-inactive-filter"><input id="pl-show-inactive" type="checkbox" ' +
+      'aria-controls="pl-table" disabled> Show inactive players</label>' +
       '<span class="count" id="pl-count" aria-live="polite"></span></div>' +
       (preset ? '' :
       '<div class="metric-picker" id="pl-options" role="group" aria-labelledby="pl-columns"><span id="pl-columns">Columns</span>' +
@@ -3972,7 +3970,8 @@
 
       function draw() {
         if (!$t.isConnected) return;
-        const snapshot = ratingColumnsVisible() ? tableHistory?.snapshots[state.ratingSnapshot] : null;
+        const hasSnapshotControl = ratingColumnsVisible();
+        const snapshot = hasSnapshotControl ? tableHistory?.snapshots[state.ratingSnapshot] : null;
         const cutoff = snapshot ? TBC.groups.find(group => group.id === snapshot[0])?.idx : null;
         const records = TBC.aggregatesFor(state.v, state.ts, cutoff, year);
         const all = rankingByElo
@@ -3988,12 +3987,15 @@
           ...c, label:ADJUSTED_PEAK_LABEL, title:'Highest sample-adjusted Elo by the selected snapshot. The badge shows the best historical rank.',
         } : c) : columns;
         const tableRatingData = preset ? presetData : tableHistory;
-        const liveSnapshot = tableHistory && !year && state.ratingSnapshot === tableHistory.snapshots.length - 1;
+        const liveSnapshot = tableHistory && !year &&
+          (!hasSnapshotControl || state.ratingSnapshot === tableHistory.snapshots.length - 1);
         const liveData = presetData || (liveSnapshot ? tableHistory : null);
         const liveRanks = liveData ? currentLadder(liveData).byPlayer : null;
         const rankedByCurrent = currentLeaderboard || (liveSnapshot && state.sort === 'rating');
-        if ($inactiveFilter) $inactiveFilter.hidden = !rankedByCurrent;
-        const hideInactive = rankedByCurrent && !$showInactive.checked;
+        const canFilterInactive = Boolean((currentLeaderboard || liveSnapshot) && liveRanks);
+        $showInactive.disabled = !canFilterInactive;
+        $inactiveFilter.title = canFilterInactive ? '' : 'Available for current Elo standings';
+        const hideInactive = canFilterInactive && !$showInactive.checked;
         const rankFor = uid => preset || state.ratingSnapshot != null
           ? playerRankAt(tableRatingData, uid, preset ? null : state.ratingSnapshot) : null;
         const eloFor = uid => preset ? presetSummaries.get(uid)?.current :
@@ -4119,7 +4121,7 @@
         pendingSearchScroll = 'first';
         scrollToSearchMatch();
       });
-      $showInactive?.addEventListener('change', () => {
+      $showInactive.addEventListener('change', () => {
         clearTimeout(searchTimer);
         pendingSearchScroll = $showInactive.checked && state.q.trim() ? 'match' : null;
         state.shown = 100;
@@ -4173,7 +4175,7 @@
           draw();
         });
       });
-      if (ratingColumnsVisible()) enableRatings();
+      if (!year || ratingColumnsVisible()) enableRatings();
     });
   }
 
