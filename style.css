@@ -772,6 +772,7 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   border-bottom: 1px solid var(--hairline);
 }
 .event-card-title { font-size: 16px; font-weight: 650; margin: 0; color: var(--ink); }
+.event-card-title a { color: inherit; }
 .event-card-meta {
   display: inline-flex;
   align-items: center;
@@ -810,6 +811,7 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 .difficulty-meter i:nth-child(3) { height: 10px; }
 .difficulty-easy i:not(:first-child), .difficulty-moderate i:last-child { opacity: 0.25; }
 .event-bracket-row .eb-meta { flex-wrap: wrap; }
+.event-bracket-row .difficulty > span:last-child, .t-tabs .difficulty > span:last-child { display: none; }
 .event-brackets { display: flex; flex-direction: column; }
 .event-bracket-row {
   display: grid;
@@ -928,6 +930,17 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 }
 .t-meta a { color: var(--accent-ink); font-weight: 500; }
 .t-tabs { margin: 0 0 14px; }
+.t-tabs > a { display: inline-flex; align-items: center; gap: 6px; }
+.title-positions-table { max-height: 17rem; overflow: auto; }
+.title-positions-table thead { position: sticky; top: 0; z-index: 1; }
+.title-position-odds:not([hidden]) {
+  align-self: center;
+  flex: none;
+  margin-inline-end: 4px;
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
 .champ-card {
   background: var(--gold-wash);
   border: 1px solid transparent;

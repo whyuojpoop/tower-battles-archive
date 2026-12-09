@@ -445,6 +445,175 @@
     return history;
   }
 
+  function eliminationPlan(t) {
+    const matches = t.matches.filter(m => !m.isGroup);
+    const byId = new Map(matches.map(m => [m.ident, m]));
+    const prior = (m, side) => byId.get(side ? m.pr2 : m.pr1);
+    const double = t.type === 'DE';
+    const final = double ? matches.find(m => {
+      if (m.round <= 0) return false;
+      const left = prior(m, 0)?.round, right = prior(m, 1)?.round;
+      return left > 0 && right < 0 || left < 0 && right > 0;
+    }) : matches.reduce((last, m) => !last || m.round > last.round ||
+      (m.round === last.round && m.ident > last.ident) ? m : last, null);
+    if (!final) return null;
+    const nodes = [], ids = new Map(), entrants = new Set(), visiting = new Set();
+    let invalid = false;
+    function build(m) {
+      if (ids.has(m.ident)) return ids.get(m.ident);
+      if (visiting.has(m.ident)) {
+        invalid = true;
+        return -1;
+      }
+      visiting.add(m.ident);
+      const inputs = [m.p1, m.p2].map((entry, side) => {
+        const previous = prior(m, side);
+        if (!previous) {
+          if (entry >= 0) entrants.add(entry);
+          return {entry};
+        }
+        return {node:build(previous), loser:double && (entry >= 0 ? entry === previous.l :
+          m.round < 0 && previous.round > 0)};
+      });
+      const index = nodes.length;
+      nodes.push(inputs);
+      ids.set(m.ident, index);
+      visiting.delete(m.ident);
+      return index;
+    }
+    const finalIndex = build(final);
+    if (invalid || entrants.size !== t.parts.length) return null;
+    return {nodes, finalIndex, winnersSide:prior(final, 0)?.round > 0 ? 0 : 1};
+  }
+
+  function singleEliminationOdds(plan, elos, averageElo) {
+    const win = (a, b) => 1 / (1 + 10 ** ((b - a) / 400));
+    const distributions = [];
+    const distribution = ref => ref.node == null ? (ref.entry < 0 ? [] : [[ref.entry, 1]]) : distributions[ref.node];
+    for (const [left, right] of plan.nodes) {
+      const a = distribution(left), b = distribution(right);
+      if (!a.length || !b.length) {
+        distributions.push(a.length ? a : b);
+        continue;
+      }
+      const combined = new Map([...a, ...b].map(([entry]) => [entry, 0]));
+      for (const [i, p] of a) {
+        for (const [j, q] of b) {
+          const chance = win(elos[i], elos[j]);
+          combined.set(i, combined.get(i) + p * q * chance);
+          combined.set(j, combined.get(j) + p * q * (1 - chance));
+        }
+      }
+      distributions.push([...combined]);
+    }
+    const odds = Array(elos.length).fill(0);
+    const beat = dist => dist.length ? dist.reduce((sum, [entry, chance]) => sum + chance * win(averageElo, elos[entry]), 0) : 1;
+    function visit(ref, chance) {
+      if (ref.node == null) {
+        if (ref.entry >= 0) odds[ref.entry] = chance;
+        return;
+      }
+      const [left, right] = plan.nodes[ref.node];
+      visit(left, chance * beat(distribution(right)));
+      visit(right, chance * beat(distribution(left)));
+    }
+    visit({node:plan.finalIndex}, 1);
+    return odds;
+  }
+
+  function bracketTitleOdds(t, elos, averageElo) {
+    if (elos.length < 2) return elos.length ? [1] : [];
+    const plan = t.type !== 'RR' && !t.hasGroups ? eliminationPlan(t) : null;
+    if (plan && t.type === 'SE') return singleEliminationOdds(plan, elos, averageElo);
+
+    const win = (a, b) => 1 / (1 + 10 ** ((b - a) / 400));
+    if (t.type === 'DE' && elos.length === 2) {
+      return elos.map((_, i) => {
+        const p = win(averageElo, elos[1 - i]);
+        return p * p * (3 - 2 * p);
+      });
+    }
+    const count = elos.length;
+    const averageWins = elos.map(elo => win(averageElo, elo));
+    const matchup = elos.map(a => elos.map(b => win(a, b)));
+    const trials = 2048;
+    const odds = [];
+    const tables = new Map();
+    const all = elos.map((_, index) => index);
+    if (!plan) {
+      for (const m of t.matches) {
+        if (m.p1 < 0 || m.p2 < 0 || (t.hasGroups && !m.isGroup)) continue;
+        const key = t.hasGroups ? m.groupName : 'all';
+        if (!tables.has(key)) tables.set(key, {entries:new Set(), schedule:[]});
+        const table = tables.get(key);
+        table.entries.add(m.p1).add(m.p2);
+        table.schedule.push([m.p1, m.p2]);
+      }
+      if (t.type === 'RR' && tables.has('all')) tables.get('all').entries = new Set(all);
+      if (t.hasGroups && (tables.size !== 2 || [...tables.values()].reduce((sum, group) =>
+        sum + group.entries.size, 0) !== count)) return [];
+      if (t.type !== 'RR' && !t.hasGroups) return [];
+      if (!tables.size) return [];
+      for (const table of tables.values()) {
+        const entries = [...table.entries];
+        const pairs = new Set(table.schedule.map(([a, b]) => Math.min(a, b) + ':' + Math.max(a, b)));
+        for (const a of entries) for (const b of entries) {
+          if (a < b && !pairs.has(a + ':' + b)) table.schedule.push([a, b]);
+        }
+      }
+    }
+
+    for (let position = 0; position < count; position++) {
+      let seed = Math.imul(t.ti + 1, 0x9e3779b1) >>> 0;
+      const random = () => {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        return (seed >>> 0) / 4294967296;
+      };
+      const chance = (a, b) => a === position ? averageWins[b] : b === position ? 1 - averageWins[a] : matchup[a][b];
+      const winners = new Int16Array(plan?.nodes.length ?? 0);
+      const losers = new Int16Array(winners.length);
+      const wins = new Int16Array(count);
+      const entrant = ref => ref.node == null ? ref.entry : (ref.loser ? losers : winners)[ref.node];
+      function roundRobinWinner(table) {
+        wins.fill(0);
+        for (const [a, b] of table.schedule) wins[random() < chance(a, b) ? a : b]++;
+        let leader = -1, best = -1, tied = 0;
+        for (const entry of table.entries) {
+          if (wins[entry] > best) {
+            leader = entry;
+            best = wins[entry];
+            tied = 1;
+          } else if (wins[entry] === best && random() < 1 / ++tied) leader = entry;
+        }
+        return leader;
+      }
+      let titles = 0;
+      for (let i = 0; i < trials; i++) {
+        let champion;
+        if (plan) {
+          for (const [index, [left, right]] of plan.nodes.entries()) {
+            const a = entrant(left), b = entrant(right);
+            const leftWins = b < 0 || (a >= 0 && random() < chance(a, b));
+            winners[index] = leftWins ? a : b;
+            losers[index] = leftWins ? b : a;
+          }
+          champion = winners[plan.finalIndex];
+          const undefeated = entrant(plan.nodes[plan.finalIndex][plan.winnersSide]);
+          if (champion !== undefeated && random() < chance(undefeated, champion)) champion = undefeated;
+        } else {
+          const finalists = [...tables.values()].map(roundRobinWinner);
+          champion = finalists[0];
+          if (finalists.length > 1 && random() >= chance(champion, finalists[1])) champion = finalists[1];
+        }
+        if (champion === position) titles++;
+      }
+      odds.push(titles / trials);
+    }
+    return odds;
+  }
+
   const totalMatches = tournaments.reduce((n, t) => n + t.matches.length, 0);
   const totalEntries = tournaments.reduce((n, t) => n + t.parts.length, 0);
 
@@ -592,7 +761,7 @@
     agg, aggregatesFor, buildAggregates, comparePlayersDefault, soloRatingHistory, applyOverallRatingConfidence,
     totalMatches, totalEntries,
     ordinal, placementLabel, roundName,
-    TYPE_NAMES, bracketTreeLayout,
+    TYPE_NAMES, bracketTreeLayout, bracketTitleOdds,
     generated: D.generated,
   };
 })();
