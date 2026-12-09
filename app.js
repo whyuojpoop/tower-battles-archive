@@ -3822,6 +3822,7 @@
     const adjustedPeak = solo;
     const period = year ? String(year) : '';
     const yearTitle = year ? year + (solo ? ' 1v1' : '') + ' rankings' : '';
+    const hasInactiveFilter = currentLeaderboard || (!preset && !year);
     const emptyPeriod = year && !TBC.aggregatesFor('all', teamSize, null, year).size;
     const ratingColumnsVisible = () => !preset && !emptyPeriod && RATING_COLUMNS.some(key => state.visible.has(key));
     const focusSelection = playerBrowseFocus(!preset);
@@ -3829,6 +3830,9 @@
       '<div class="filters player-search">' +
       '<input type="search" id="pl-q" aria-label="Search players" placeholder="Search players…" value="' + esc(state.q) + '">' +
       (preset ? '' : playerBrowseControls(period, solo, true)) +
+      (hasInactiveFilter ? '<label class="filter-toggle" id="pl-inactive-filter"' +
+        (currentLeaderboard ? '' : ' hidden') + '><input id="pl-show-inactive" type="checkbox" aria-controls="pl-table"> ' +
+        'Show inactive players</label>' : '') +
       '<span class="count" id="pl-count" aria-live="polite"></span></div>' +
       (preset ? '' :
       '<div class="metric-picker" id="pl-options" role="group" aria-labelledby="pl-columns"><span id="pl-columns">Columns</span>' +
@@ -3853,7 +3857,7 @@
       (preset ? '<div class="card-head"><h2>' + preset.label + '</h2><span class="mut small" id="pl-context"></span></div>' : '') +
       (year ? '<div class="card-head"><h2>' + yearTitle + '</h2></div>' : '') +
       (preset && RATING_COLUMNS.includes(preset.sort) ? '<p class="players-footnote">' +
-        (currentLeaderboard ? ELO_ACTIVITY_RULE + ' Inactive players show the place they would hold if active. ' : '') +
+        (currentLeaderboard ? ELO_ACTIVITY_RULE + ' When shown, inactive players display their would-be place. ' : '') +
         '<a href="' + SITE_ROOT + 'changes/">How provisional Elo works</a></p>' : '') +
       '<div class="tbl-wrap" id="pl-table"></div>' +
       '<div class="player-list-actions"><button class="btn" id="pl-more">Show more</button>' +
@@ -3869,6 +3873,8 @@
       const $more = root.querySelector('#pl-more');
       const $all = root.querySelector('#pl-all');
       const $search = root.querySelector('#pl-q');
+      const $inactiveFilter = root.querySelector('#pl-inactive-filter');
+      const $showInactive = root.querySelector('#pl-show-inactive');
       const $streakConfig = root.querySelector('#streak-config');
       const $streakContinuousWrap = root.querySelector('#streak-continuous-wrap');
       const $ratingConfig = root.querySelector('#rating-config');
@@ -3972,6 +3978,8 @@
         const liveData = presetData || (liveSnapshot ? tableHistory : null);
         const liveRanks = liveData ? currentLadder(liveData).byPlayer : null;
         const rankedByCurrent = currentLeaderboard || (liveSnapshot && state.sort === 'rating');
+        if ($inactiveFilter) $inactiveFilter.hidden = !rankedByCurrent;
+        const hideInactive = rankedByCurrent && !$showInactive.checked;
         const rankFor = uid => preset || state.ratingSnapshot != null
           ? playerRankAt(tableRatingData, uid, preset ? null : state.ratingSnapshot) : null;
         const eloFor = uid => preset ? presetSummaries.get(uid)?.current :
@@ -4024,7 +4032,10 @@
           player,
           rank: rankedByCurrent ? liveRanks?.get(player.uid)?.rank.place ?? '–' : index + 1,
         }));
-        const matches = q ? ranked.filter(({player}) => playerSearchText(player.uid).includes(q)) : ranked;
+        const searchMatches = q ? ranked.filter(({player}) => playerSearchText(player.uid).includes(q)) : ranked;
+        const matches = hideInactive
+          ? searchMatches.filter(({player}) => !liveRanks?.get(player.uid)?.inactive)
+          : searchMatches;
         let found;
         if (q) {
           found = matches.length === 1 ? matches[0] :
@@ -4052,8 +4063,10 @@
             '<td' + (c.num ? ' class="num"' : '') + '>' + cellHtml(c, player) + '</td>').join('') + '</tr>';
         });
         s += '</tbody></table>';
-        if (!shown.length && (q || !rankingByElo)) {
+        if (!shown.length && (q || !rankingByElo || (hideInactive && searchMatches.length))) {
           const message = emptyPeriod ? 'No ' + (solo ? '1v1 ' : '') + 'players recorded in ' + year + '.' :
+            hideInactive && searchMatches.length ? 'Turn on Show inactive players to see the inactive ' +
+              (q ? 'players that match your search.' : 'players on this leaderboard.') :
             'No players match your search.';
           s += '<p class="players-footnote">' + message + '</p>';
         }
@@ -4091,6 +4104,12 @@
         clearTimeout(searchTimer);
         pendingSearchScroll = 'first';
         scrollToSearchMatch();
+      });
+      $showInactive?.addEventListener('change', () => {
+        clearTimeout(searchTimer);
+        pendingSearchScroll = $showInactive.checked && state.q.trim() ? 'match' : null;
+        state.shown = 100;
+        draw();
       });
       $more.addEventListener('click', () => { state.shown += 200; draw(); });
       $all.addEventListener('click', () => { state.shown = Number.MAX_SAFE_INTEGER; draw(); });
