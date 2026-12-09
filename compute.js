@@ -353,6 +353,20 @@
     return match.s1 === -1 || match.s2 === -1 ? 0.5 : 1;
   }
 
+  function playedMatchCounts(from, through, solo, version = 'all') {
+    const counts = new Map();
+    for (const t of tournaments) {
+      if (t.date < from || t.date > through || (solo && t.teamSize !== '1v1') ||
+        (version !== 'all' && t.version !== version)) continue;
+      for (const m of t.matches) {
+        if (m.st !== 0 || m.w < 0 || m.l < 0 || m.s1 === -1 || m.s2 === -1) continue;
+        const participants = new Set([...t.parts[m.w].uids, ...t.parts[m.l].uids]);
+        for (const uid of participants) counts.set(uid, (counts.get(uid) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
   // Use the latest sample size throughout the displayed history. The
   // underlying ratings still use the results available at each snapshot.
   function applyRatingConfidence(rows, matchSupport) {
@@ -766,7 +780,7 @@
   window.TBC = {
     players, playersByRoute, groups, groupsByDate, tournaments, bySlug,
     agg, aggregatesFor, buildAggregates, comparePlayersDefault, soloRatingHistory, applyOverallRatingConfidence,
-    totalMatches, totalEntries,
+    totalMatches, totalEntries, playedMatchCounts,
     ordinal, placementLabel, roundName,
     TYPE_NAMES, bracketTreeLayout, bracketTitleOdds,
     generated: D.generated,

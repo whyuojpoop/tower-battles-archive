@@ -2145,6 +2145,22 @@ details.matches-details summary, details.results-details summary, details.entrie
   font-variant-numeric: tabular-nums;
 }
 .rank-elo strong { min-width: 4ch; }
+.elo-inactive-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: 4px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--loss);
+  vertical-align: middle;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.rank-elo .elo-inactive-icon { margin-inline-start: 0; }
+.elo-inactive-icon::before { content: "Ⅱ"; }
 /* ---------- rank tracker ---------- */
 .rank-hero {
   min-height: 208px;
