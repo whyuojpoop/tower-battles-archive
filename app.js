@@ -1190,7 +1190,7 @@
       item.rank = rankAtPlace(place, item.inactive ? wouldBeSizes : sizes);
       if (!item.inactive) place++;
     }
-    const result = {today, rows, active, byPlayer:new Map(rows.map(item => [item.uid, item]))};
+    const result = {today, rows, active, sizes, byPlayer:new Map(rows.map(item => [item.uid, item]))};
     currentLadderCache.set(data, result);
     return result;
   }
@@ -1312,7 +1312,7 @@
     return days == null ? '–' : num(days) + (days === 1 ? ' day' : ' days');
   }
 
-  function rankDistributionLine(standings) {
+  function rankDistributionLine(standings, sizes) {
     const lo = standings.at(-1).current, hi = standings[0].current;
     const unit = Math.max(25, Math.ceil((hi - lo + 1) / 24 / 25) * 25);
     const start = Math.floor(lo / unit) * unit;
@@ -1324,7 +1324,6 @@
     const width = 900, height = 204;
     const x = elo => (elo - start) / (end - start) * width;
     const y = count => height - 4 - (height - 8) * count / max;
-    const sizes = rankSizes(standings.length);
     let offset = standings.length, lower = start;
     const bands = sizes.map((size, index) => {
       if (!size) return '';
@@ -1376,7 +1375,7 @@
         if (!body.isConnected) return;
         const history = rankHistory(data);
         const ladder = currentLadder(data);
-        const standings = ladder.active;
+        const {active:standings, sizes} = ladder;
         if (!ladder.rows.length) {
           snapshot.textContent = 'No rated players in this format.';
           return;
@@ -1386,7 +1385,6 @@
           ' rated players</strong>' +
           '<span aria-hidden="true"> · </span><time datetime="' + esc(snapshotDate) + '">' +
           esc(fmtDate(snapshotDate)) + '</time>';
-        const sizes = rankSizes(standings.length);
         const query = solo ? '?format=1v1' : '?format=all';
         const podium = standings.slice(0, 3).map((row, index) => {
           const place = index + 1;
@@ -1402,13 +1400,14 @@
           const lower = (standings.length - end) / (standings.length || 1);
           const upper = (standings.length - start) / (standings.length || 1);
           const low = standings[end - 1]?.current, high = standings[start]?.current;
-          const elo = !count ? 'No rated players' : (low === high ? num(low) : num(low) + '–' + num(high)) + ' Elo';
+          const elo = !count ? 'No active players' : (low === high ? num(low) : num(low) + '–' + num(high)) + ' Elo';
           end = start;
           return '<article class="card rank-tier-card" style="--rank-color:' + tier.color + '">' +
             '<div class="rank-tier-art">' + rankBadgeHtml({tier:index}, 'rank-badge-large') + '</div>' +
             '<div class="rank-tier-details"><h3>' + tier.name + '</h3>' +
             '<p class="rank-tier-elo">' + elo + '</p>' +
-            '<p>' + num(count) + (count === 1 ? ' player' : ' players') + ' · ' + formatPct(upper - lower) + '</p>' +
+            '<p>' + num(count) + (count === 1 ? ' active player' : ' active players') + ' · ' +
+            formatPct(count / (standings.length || 1)) + '</p>' +
             '<p>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</p>' +
             (count && index >= NECROLORD_TIER ? '<p>Places #' + (start + 1) + '–#' + (start + count) + '</p>' : '') +
             '</div></article>';
@@ -1419,10 +1418,12 @@
         const currentLink = '<a href="' + playersHref(solo ? '1v1' : 'current', solo) + '">Current Elo leaderboard →</a>';
         const ladderHtml = standings.length ?
           '<section class="rank-section" aria-labelledby="rank-tiers-title"><h2 id="rank-tiers-title">Rank tiers</h2>' +
+          '<p class="mut small">Tier percentages and percentile ranges use the ' + num(standings.length) +
+          ' active players in this ladder. Tier targets are rounded to whole players.</p>' +
           '<div class="rank-tier-grid">' + bands + '</div></section>' +
           '<div class="rank-overview rank-section">' +
           '<section class="card rank-distribution"><h2>Elo distribution</h2>' +
-          '<p class="rank-chart-label">Active players per Elo range</p>' + rankDistributionLine(standings) +
+          '<p class="rank-chart-label">Active players per Elo range</p>' + rankDistributionLine(standings, sizes) +
           '<details class="rank-rules"><summary>How ranks are assigned</summary>' +
           '<p>' + ELO_ACTIVITY_RULE + ' Void Sovereign covers the top ' + VOID_PLACES +
           ' places. Necrolord starts at #' + (VOID_PLACES + 1) +
