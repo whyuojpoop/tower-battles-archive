@@ -329,6 +329,45 @@
       if (root.isConnected) showEventElo(root);
     }).catch(() => {});
   }
+
+  function eloSortHtml(id, metric, selected) {
+    const options = [['newest', 'Newest first'], ['high', 'Highest ' + metric], ['low', 'Lowest ' + metric]];
+    return '<label class="elo-sort">Sort by <select id="' + id + '">' +
+      options.map(([value, label]) => '<option value="' + value + '"' + (value === selected ? ' selected' : '') +
+        '>' + label + '</option>').join('') + '</select></label>';
+  }
+
+  function sortByEventElo(rows, order, getElo) {
+    if (!eventElo || order === 'newest') return;
+    const direction = order === 'low' ? 1 : -1;
+    rows.sort((a, b) => {
+      const left = getElo(a), right = getElo(b);
+      if (left == null) return right == null ? 0 : 1;
+      if (right == null) return -1;
+      return direction * (left - right);
+    });
+  }
+
+  function wireEloListSort(select, list, state, apply) {
+    select.addEventListener('change', () => {
+      state.sort = select.value;
+      apply();
+    });
+    apply();
+    if (eventElo) return;
+    select.disabled = true;
+    loadEventElo().then(() => {
+      if (!list.isConnected) return;
+      select.disabled = false;
+      if (state.sort === 'newest') showEventElo(list);
+      else apply();
+    }).catch(() => {
+      if (!list.isConnected) return;
+      select.options[0].textContent = 'Elo sorting unavailable';
+      select.selectedIndex = 0;
+    });
+  }
+
   function playerWithAvatar(uid, query = '') {
     return '<span class="player-ident">' + avatarHtml(uid) + playerLink(uid, query) + '</span>';
   }
@@ -2498,7 +2537,7 @@
 
   /* ---------- events ---------- */
 
-  const eventsState = { q: '', year: '', version: '', ts: '', videos: false };
+  const eventsState = { q: '', year: '', version: '', ts: '', videos: false, sort: 'newest' };
 
   function eventEntryHtml(part) {
     const uids = [...new Set(part.uids || [])];
@@ -2612,6 +2651,7 @@
       '<select id="ev-ts"><option value="">All team sizes</option>' +
       ['1v1', '2v2', '3v3'].map((v) => '<option' + (v === eventsState.ts ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
       '<label class="filter-toggle"><input type="checkbox" id="ev-videos"' + (eventsState.videos ? ' checked' : '') + '> Has videos</label>' +
+      eloSortHtml('ev-sort', 'difficulty', eventsState.sort) +
       '<span class="count" id="ev-count"></span>' +
       '</div>' +
       '<div class="events-stack" id="ev-list"></div>';
@@ -2644,6 +2684,8 @@
           bracketTotal += brackets.length;
           filteredGroups.push(brackets.length === g.tournaments.length ? g : { ...g, tournaments: brackets });
         }
+        sortByEventElo(filteredGroups, eventsState.sort,
+          g => averageBracketElo(g.tournaments.map(t => t.ti), eventElo));
         const bracketFiltered = Boolean(eventsState.videos || eventsState.version || eventsState.ts || q);
         $count.textContent = bracketFiltered
           ? filteredGroups.length + ' tournaments · ' + bracketTotal + ' brackets'
@@ -2657,8 +2699,7 @@
       root.querySelector('#ev-version').addEventListener('change', (e) => { eventsState.version = e.target.value; apply(); });
       root.querySelector('#ev-ts').addEventListener('change', (e) => { eventsState.ts = e.target.value; apply(); });
       root.querySelector('#ev-videos').addEventListener('change', (e) => { eventsState.videos = e.target.checked; apply(); });
-      apply();
-      wireEventElo($list);
+      wireEloListSort(root.querySelector('#ev-sort'), $list, eventsState, apply);
     });
   }
 
@@ -4227,7 +4268,7 @@
 
   /* ---------- videos ---------- */
 
-  const videosState = { q: '', year: '', ts: '' };
+  const videosState = { q: '', year: '', ts: '', sort: 'newest' };
 
   function availableVideoPovs() {
     const result = [];
@@ -4301,6 +4342,7 @@
       '<select id="video-ts"><option value="">All team sizes</option>' +
       sizes.map((s) => '<option value="' + s + '"' + (videosState.ts === s ? ' selected' : '') + '>' + s + '</option>').join('') +
       '</select>' +
+      eloSortHtml('video-sort', 'average Elo', videosState.sort) +
       '<span class="count" id="video-count"></span></div>' +
       '<div class="video-grid" id="video-list"></div>';
 
@@ -4323,6 +4365,7 @@
             .join(' ');
           return (g.title + ' ' + t.title + ' ' + t.slug + ' ' + playerTerms).toLowerCase().includes(q);
         });
+        sortByEventElo(rows, videosState.sort, ({t, m}) => eventElo.matches.get(matchEloKey(t, m))?.elo);
         const totalVids = rows.reduce((s, r) => s + r.videos.length, 0);
         $count.textContent = rows.length + (rows.length === 1 ? ' POV' : ' POVs') +
           (totalVids !== rows.length ? ' · ' + totalVids + ' videos' : '');
@@ -4333,8 +4376,7 @@
       root.querySelector('#video-q').addEventListener('input', (e) => { videosState.q = e.target.value; apply(); });
       root.querySelector('#video-year').addEventListener('change', (e) => { videosState.year = e.target.value; apply(); });
       root.querySelector('#video-ts').addEventListener('change', (e) => { videosState.ts = e.target.value; apply(); });
-      apply();
-      wireEventElo($list);
+      wireEloListSort(root.querySelector('#video-sort'), $list, videosState, apply);
     });
   }
 
