@@ -781,6 +781,34 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   font-variant-numeric: tabular-nums;
 }
 .event-card-meta a { color: var(--accent-ink); font-weight: 500; }
+.difficulty {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--accent-ink);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.difficulty-easy { color: var(--win); }
+.difficulty-hard { color: var(--loss); }
+.difficulty-meter {
+  display: inline-flex;
+  height: 11px;
+  align-items: flex-end;
+  gap: 2px;
+  margin-right: 3px;
+}
+.difficulty-meter i { width: 3px; height: 4px; border-radius: 1px; background: currentColor; }
+.difficulty-meter i:nth-child(2) { height: 7px; }
+.difficulty-meter i:nth-child(3) { height: 10px; }
+.difficulty-easy i:not(:first-child), .difficulty-moderate i:last-child { opacity: 0.25; }
+.event-bracket-row .eb-meta { flex-wrap: wrap; }
 .event-brackets { display: flex; flex-direction: column; }
 .event-bracket-row {
   display: grid;
@@ -1183,6 +1211,20 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   min-width: 0;
 }
 .video-card-meta { color: var(--muted); font-size: 11.5px; }
+.video-elo:not([hidden]) {
+  display: inline-block;
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.video-card-meta .video-elo:not([hidden]), .video-modal-kicker .video-elo:not([hidden]) { margin-left: 7px; }
+.video-card-meta .video-elo::before, .video-modal-kicker .video-elo::before {
+  content: "·";
+  color: var(--muted);
+  margin-right: 7px;
+}
 .vg-title {
   margin: 0;
   font-size: 15px;
@@ -1566,6 +1608,19 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   flex-direction: column;
   min-width: 0;
 }
+.home-extremes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.home-extreme { display: flex; flex-direction: column; min-width: 0; }
+.home-extreme h3 { margin: 0 0 8px; color: var(--ink-2); font-size: 13px; }
+.home-extreme > article { flex: 1; }
+.recent-tournament {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+.recent-tournament a { color: var(--ink); font-weight: 650; }
+.recent-tournament .difficulty { margin-top: auto; }
+@media (max-width: 480px) { .home-extremes { grid-template-columns: 1fr; } }
 .home-grid .events-stack {
   flex: 1;
   display: flex;

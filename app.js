@@ -200,6 +200,111 @@
     });
     return ratingHistoryPromise;
   }
+
+  let eventEloPromise;
+  let eventElo;
+
+  function loadEventElo() {
+    if (eventEloPromise) return eventEloPromise;
+    eventEloPromise = loadRatingHistory().then(async overall => {
+      const solo = await loadRatingHistory(true);
+      const groupsById = new Map(TBC.groups.map(group => [group.id, group]));
+      const getEnds = data => {
+        let available = '';
+        return data.snapshots.map(([id, day]) => {
+          const end = groupsById.get(id)?.span.split('..').at(-1);
+          available = [available, day, end || day].sort().at(-1);
+          return available;
+        });
+      };
+      const overallEnds = getEnds(overall), soloEnds = getEnds(solo);
+      const brackets = new Map(), matches = new Map();
+      for (const t of TBC.tournaments) {
+        const isSolo = t.teamSize === '1v1';
+        const history = isSolo ? solo : overall;
+        const ends = isSolo ? soloEnds : overallEnds;
+        const firstDay = TBC.groups[t.groupIdx].span.split('..')[0];
+        const start = firstDay && firstDay < t.date ? firstDay : t.date;
+        const index = ends.findLastIndex(day => day < start);
+        const rating = uid => ratingSeriesValue(history.rows, uid, index) ?? 1500;
+        const entrants = new Set(t.parts.flatMap(part => part.members));
+        const total = [...entrants].reduce((sum, uid) => sum + rating(uid), 0);
+        brackets.set(t.ti, {total, count:entrants.size});
+        for (const m of t.matches) {
+          if (!m.videos) continue;
+          const left = t.parts[m.p1]?.members, right = t.parts[m.p2]?.members;
+          if (!left?.length || !right?.length) continue;
+          const players = [...new Set([...left, ...right])];
+          matches.set(matchEloKey(t, m), players.reduce((sum, uid) => sum + rating(uid), 0) / players.length);
+        }
+      }
+      eventElo = {brackets, matches};
+      return eventElo;
+    }).catch(error => {
+      eventEloPromise = null;
+      throw error;
+    });
+    return eventEloPromise;
+  }
+
+  function matchEloKey(t, m) {
+    return t.ti + ':' + m.key;
+  }
+
+  function averageBracketElo(indices, data) {
+    let sum = 0, count = 0;
+    for (const index of indices) {
+      const bracket = data.brackets.get(index);
+      if (!bracket) continue;
+      sum += bracket.total;
+      count += bracket.count;
+    }
+    return count ? sum / count : null;
+  }
+
+  function difficultyHtml(elo) {
+    if (elo == null) return '';
+    const score = Math.max(1, Math.min(10, 1 + (elo - 1450) * 9 / 350));
+    const level = score >= 7 ? 'hard' : score >= 4 ? 'moderate' : 'easy';
+    const label = score.toFixed(1) + ' out of 10, ' + level + ' · ' + num(Math.round(elo)) + ' average Elo';
+    return '<span class="difficulty difficulty-' + level + '" role="img" aria-label="' + label + '" title="' + label +
+      '"><span class="difficulty-meter" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      '<strong>' + score.toFixed(1) + '</strong><span>/10</span></span>';
+  }
+
+  function difficultySlot(brackets) {
+    return '<span hidden data-difficulty="' + brackets.map(t => t.ti).join(',') + '"></span>';
+  }
+
+  function videoEloSlot(t, m) {
+    return '<span hidden class="video-elo" title="Average ' + (t.teamSize === '1v1' ? '1v1' : 'Overall') +
+      ' Elo of the matchup before the tournament" data-match-elo="' + matchEloKey(t, m) + '"></span>';
+  }
+
+  function showEventElo(root) {
+    if (!eventElo) return;
+    for (const slot of root.querySelectorAll('[data-difficulty]')) {
+      const value = averageBracketElo(slot.dataset.difficulty.split(',').map(Number), eventElo);
+      slot.innerHTML = difficultyHtml(value);
+      slot.hidden = value == null;
+    }
+    for (const slot of root.querySelectorAll('[data-match-elo]')) {
+      const elo = eventElo.matches.get(slot.dataset.matchElo);
+      slot.textContent = elo == null ? 'Avg Elo unavailable' : num(Math.round(elo)) + ' avg Elo';
+      slot.hidden = false;
+    }
+  }
+
+  function wireEventElo(root) {
+    if (!root.querySelector('[data-difficulty], [data-match-elo]')) return;
+    if (eventElo) {
+      showEventElo(root);
+      return;
+    }
+    loadEventElo().then(() => {
+      if (root.isConnected) showEventElo(root);
+    }).catch(() => {});
+  }
   function playerWithAvatar(uid, query = '') {
     return '<span class="player-ident">' + avatarHtml(uid) + playerLink(uid, query) + '</span>';
   }
@@ -770,6 +875,8 @@
     activeModalParticipant = t.parts[pi].name;
     $videoModalTitle.textContent = activeModalParticipant + ' video';
     $videoModalKicker.textContent = t.title + ' · ' + matchRoundName(t, m) + ' · Match ' + m.ident;
+    $videoModalKicker.insertAdjacentHTML('beforeend', videoEloSlot(t, m));
+    wireEventElo($videoModalKicker);
     $videoParts.hidden = videos.length < 2;
     if (videos.length > 1) {
       videos.forEach((video, index) => {
@@ -1279,10 +1386,52 @@
       '<div class="event-card-head">' +
       '<h3 class="event-card-title">' + esc(g.title) + '</h3>' +
       '<div class="event-card-meta"><span>' + esc(fmtSpan(g.span)) + '</span><span>·</span><span>' + VERSION_LABEL[g.tournaments[0].version] + '</span>' +
-      (docs ? '<span>·</span>' + docs : '') +
+      (docs ? '<span>·</span>' + docs : '') + difficultySlot(g.tournaments) +
       '</div></div>' +
       '<div class="event-brackets">' + rows + '</div>' +
       '</article>';
+  }
+
+  function recentDifficultyHtml(data) {
+    const now = new Date();
+    const cutoff = new Date(now.getFullYear(), now.getMonth() - 6, 1);
+    const lastDay = new Date(cutoff.getFullYear(), cutoff.getMonth() + 1, 0).getDate();
+    cutoff.setDate(Math.min(now.getDate(), lastDay));
+    const dayString = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+      .map(value => String(value).padStart(2, '0')).join('-');
+    const first = dayString(cutoff), last = dayString(now);
+    const recent = day => day >= first && day <= last;
+    const compareElo = (a, b) => b.elo - a.elo || b.date.localeCompare(a.date);
+    const groups = TBC.groupsByDate.map(g => ({
+      g, date: g.span.split('..').at(-1) || g.date,
+      elo: averageBracketElo(g.tournaments.map(t => t.ti), data),
+    })).filter(item => recent(item.date) && item.elo != null).sort(compareElo);
+    const seen = new Set();
+    const videos = [];
+    for (const item of availableVideoPovs()) {
+      const key = matchEloKey(item.t, item.m);
+      const elo = data.matches.get(key);
+      if (!recent(item.t.date) || seen.has(key) || elo == null || !youtubeVideoSource(item.videos[0]?.[0])) continue;
+      seen.add(key);
+      videos.push({...item, elo, date:item.t.date});
+    }
+    videos.sort(compareElo);
+
+    function extremes(items, high, low, renderItem) {
+      if (!items.length) return '<p class="mut small">No rated results in the past six months.</p>';
+      const selected = [[items[0], high]];
+      if (items.length > 1) selected.push([items.at(-1), low]);
+      return '<div class="home-extremes">' + selected.map(([item, label]) =>
+        '<div class="home-extreme"><h3>' + label + '</h3>' + renderItem(item) + '</div>').join('') + '</div>';
+    }
+    return '<section><div class="section-head"><h2>Recent tournament difficulty</h2>' +
+      '<span class="mut small">Past six months</span></div>' +
+      extremes(groups, 'Hardest', 'Easiest', ({g, elo}) => '<article class="card recent-tournament">' +
+        '<a href="' + tournamentHref(g.tournaments[0]) + '">' + esc(g.title) + '</a>' +
+        '<span class="mut small">' + esc(fmtSpan(g.span)) + '</span>' + difficultyHtml(elo) + '</article>') +
+      '</section><section><div class="section-head"><h2>Recent video matchups by Elo</h2>' +
+      '<span class="mut small">Past six months</span></div>' +
+      extremes(videos, 'Highest Elo', 'Lowest Elo', videoCardHtml) + '</section>';
   }
 
   function viewHome() {
@@ -1316,6 +1465,7 @@
         '<div class="video-thumb-body">' +
         '<div class="video-thumb-title">' + esc(v.g.title) + '</div>' +
         '<div class="video-thumb-sub" translate="no">' + esc(v.matchup) + '</div>' +
+        videoEloSlot(v.t, v.m) +
         '</div></button>'
       ).join('') +
       '</div></div>';
@@ -1343,11 +1493,20 @@
       '<div class="card home-ratings-card" id="home-ratings-card">' + (preservedRatedCard ||
       '<p class="mut small" style="margin:0;padding:14px 18px">Loading players…</p>') + '</div></section>';
 
-    html += '<div class="home-grid">' + latestCol + ratedCol + '</div>';
+    html += '<div class="home-grid">' + latestCol + ratedCol + '</div>' +
+      '<div class="home-grid section" id="home-recent-difficulty"></div>';
 
     render('home', '', html, (root) => {
       const container = root.querySelector('#home-ratings-card');
       const dateEl = root.querySelector('#home-ratings-date');
+      const highlights = root.querySelector('#home-recent-difficulty');
+      loadEventElo().then(data => {
+        if (!highlights.isConnected) return;
+        replaceAvatarHtml(highlights, recentDifficultyHtml(data));
+        showEventElo(root);
+      }).catch(() => {
+        if (highlights.isConnected) highlights.textContent = 'Recent Elo highlights are temporarily unavailable.';
+      });
       loadRatingHistory().then((data) => {
         if (!container || !container.isConnected) return;
         const topRated = sortedCurrentRatings(data).slice(0, topPlayerCount);
@@ -2279,6 +2438,7 @@
 
     render('players', title, html, root => {
       if (focusSelection) root.querySelector(focusSelection)?.focus({preventScroll: true});
+      wireEventElo(root);
       const container = root.querySelector('#year-rating-table');
       const date = root.querySelector('#year-rating-date');
       if (!container) return;
@@ -2398,7 +2558,8 @@
     return '<div class="event-bracket-row">' +
       '<div class="eb-bracket"><a class="chip accent" href="' + tournamentHref(t) + '">' + esc(eventBracketChipLabel(g, t)) + '</a></div>' +
       colsHtml +
-      '<div class="eb-meta"><span>' + t.parts.length + ' entries</span></div>' +
+      '<div class="eb-meta"><span>' + t.parts.length + ' entries</span>' +
+      (g.tournaments.length > 1 ? difficultySlot([t]) : '') + '</div>' +
       '</div>';
   }
 
@@ -2409,7 +2570,8 @@
     return '<article class="event-card">' +
       '<div class="event-card-head"><h2 class="event-card-title">' + esc(g.title) + '</h2>' +
       '<div class="event-card-meta"><span>' + esc(fmtSpan(g.span)) + '</span><span>·</span><span>' +
-      VERSION_LABEL[g.tournaments[0].version] + '</span>' + (docs ? '<span>·</span>' + docs : '') + '</div></div>' +
+      VERSION_LABEL[g.tournaments[0].version] + '</span>' + (docs ? '<span>·</span>' + docs : '') +
+      difficultySlot(g.tournaments) + '</div></div>' +
       '<div class="event-brackets">' + g.tournaments.map((t) => eventBracketRowHtml(g, t)).join('') + '</div>' +
       '</article>';
   }
@@ -2464,6 +2626,7 @@
           : filteredGroups.length + ' of ' + TBC.groups.length + ' tournaments';
         replaceAvatarHtml($list, filteredGroups.map(eventCardHtml).join('') ||
           '<div class="card"><p class="mut">No tournaments match those filters.</p></div>');
+        showEventElo($list);
       }
       root.querySelector('#ev-q').addEventListener('input', (e) => { eventsState.q = e.target.value; apply(); });
       root.querySelector('#ev-year').addEventListener('change', (e) => { eventsState.year = e.target.value; apply(); });
@@ -2471,6 +2634,7 @@
       root.querySelector('#ev-ts').addEventListener('change', (e) => { eventsState.ts = e.target.value; apply(); });
       root.querySelector('#ev-videos').addEventListener('change', (e) => { eventsState.videos = e.target.checked; apply(); });
       apply();
+      wireEventElo($list);
     });
   }
 
@@ -2535,6 +2699,7 @@
   }
 
   function wireTournamentDetails(root, t) {
+    wireEventElo(root);
     const predictionToggle = root.querySelector('#prediction-toggle');
     if (predictionToggle) {
       predictionToggle.addEventListener('change', () => {
@@ -2584,7 +2749,7 @@
     const titleText = g.tournaments.length > 1 ? g.title : t.title;
     let html = '<header class="page-banner"><div class="crumb"><a href="' + SITE_ROOT + 'events/">Tournaments</a> / <a href="' + playersHref(t.year) + '">' + t.year + '</a></div>' +
       '<h1>' + esc(titleText) + '</h1>' +
-      '<div class="t-meta">' + metaBits.join('<span>·</span>') + '</div></header>';
+      '<div class="t-meta">' + metaBits.join('<span>·</span>') + difficultySlot([t]) + '</div></header>';
 
     if (g.tournaments.length > 1) {
       html += '<div class="tabs t-tabs">' + g.tournaments.map((s) =>
@@ -4092,7 +4257,7 @@
 
     return '<article class="video-card">' + thumbHtml +
       '<div class="vg-body">' +
-      '<div class="video-card-meta">' + esc(metaParts.join(' · ')) + '</div>' +
+      '<div class="video-card-meta">' + esc(metaParts.join(' · ')) + videoEloSlot(t, m) + '</div>' +
       '<h2 class="vg-title">' + tournamentLink(t, g.title) + '</h2>' +
       '<div class="vg-pov-who">' + povName + '</div>' +
       oppHtml +
@@ -4139,11 +4304,13 @@
           (totalVids !== rows.length ? ' · ' + totalVids + ' videos' : '');
         replaceAvatarHtml($list, rows.map(videoCardHtml).join('') ||
           '<div class="card"><p class="mut">No videos match those filters.</p></div>');
+        showEventElo($list);
       }
       root.querySelector('#video-q').addEventListener('input', (e) => { videosState.q = e.target.value; apply(); });
       root.querySelector('#video-year').addEventListener('change', (e) => { videosState.year = e.target.value; apply(); });
       root.querySelector('#video-ts').addEventListener('change', (e) => { videosState.ts = e.target.value; apply(); });
       apply();
+      wireEventElo($list);
     });
   }
 
@@ -4222,7 +4389,9 @@
       '<h3>What happens to my older ratings when I play again?</h3>' +
       '<p>Your latest match count sets the credit for your whole history on each ladder. Each older rating still uses the match results available on its date. Each additional match gives those ratings more credit too. At ten, your current and older ratings all display in full.</p>' +
       '<h3>Which standings use these ratings?</h3>' +
-      '<p>Both ladders use sample-adjusted ratings for current and peak Elo, rating history, historical ranks, and time at peak rank. Bracket win chances come from the separate match prediction export.</p></section>' +
+      '<p>Both ladders use sample-adjusted ratings for current and peak Elo, rating history, historical ranks, and time at peak rank. Bracket win chances come from the separate match prediction export.</p>' +
+      '<h3>How are tournament difficulty and video Elo calculated?</h3>' +
+      '<p>Tournament difficulty averages entrant Elo before the event. The scale runs from 1.0 at 1,450 Elo to 10.0 at 1,800 Elo. A tournament with several brackets combines them by entrant count. Video Elo averages the players on both sides using the latest snapshot before the tournament. 1v1 brackets use 1v1 Elo, and team brackets use Overall Elo. Players without an earlier rating start at 1,500.</p></section>' +
       cards +
       '<section class="card"><h2>How ratings use these edits</h2>' +
       '<p>Overall Elo and match win probabilities are estimates reconstructed from the original exports and the 2022–2024 edits. ' +
