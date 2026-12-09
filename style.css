@@ -296,6 +296,9 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 }
 .tbl .rank { color: var(--muted); font-variant-numeric: tabular-nums; width: 30px; }
 .metric-sub { display: block; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.low-sample-warning { display: inline-flex; align-items: center; gap: 4px; color: var(--loss); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.low-sample-icon { display: inline-grid; place-items: center; width: 13px; height: 13px; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; line-height: 1; }
+.player-rank-stats .low-sample-warning { margin-inline-start: 8px; }
 
 .btn {
   display: inline-block;

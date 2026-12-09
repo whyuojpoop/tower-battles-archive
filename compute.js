@@ -344,17 +344,22 @@
 
   const agg = aggregatesFor('all', 'all');
 
+  const SOLO_ELO_CENTER = 1500;
+  const FULL_WEIGHT_SOLO_PEAK_MATCHES = 10;
   const soloHistoryCache = new Map();
   function soloRatingHistory(version = 'all') {
     if (soloHistoryCache.has(version)) return soloHistoryCache.get(version);
     const snapshots = [], rows = [], strengths = [], games = [];
+    const matchSupport = [], peakCandidates = new Map(), fullPeakSupportSnapshots = new Map();
     const indices = new Map();
     const eloScale = 400 / Math.log(10);
     function indexOf(uid) {
       if (!indices.has(uid)) {
         indices.set(uid, rows.length);
         rows.push([uid, snapshots.length - 1]);
+        peakCandidates.set(uid, [uid, snapshots.length - 1]);
         strengths.push(0);
+        matchSupport.push(0);
       }
       return indices.get(uid);
     }
@@ -369,8 +374,11 @@
           if (m.st !== 0 || m.w < 0 || m.l < 0) continue;
           const winner = t.parts[m.w].uids, loser = t.parts[m.l].uids;
           if (winner.length !== 1 || loser.length !== 1 || winner[0] === loser[0]) continue;
-          games.push({w: indexOf(winner[0]), l: indexOf(loser[0]), day: Date.parse(t.date),
-            weight: m.s1 === -1 || m.s2 === -1 ? 0.5 : 1});
+          const w = indexOf(winner[0]), l = indexOf(loser[0]);
+          const weight = m.s1 === -1 || m.s2 === -1 ? 0.5 : 1;
+          games.push({w, l, day: Date.parse(t.date), weight});
+          matchSupport[w] += weight;
+          matchSupport[l] += weight;
         }
       }
       // Single-format Bradley–Terry fit with the two-year forgetting scale and
@@ -396,9 +404,20 @@
         }
         if (maxStep < 1e-7) break;
       }
-      for (let i = 0; i < rows.length; i++) rows[i].push(Math.round(1500 + strengths[i] * eloScale));
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rating = Math.round(SOLO_ELO_CENTER + strengths[i] * eloScale);
+        row.push(rating);
+        // Peak Elo uses only the results available at this snapshot.
+        const support = Math.min(1, matchSupport[i] / FULL_WEIGHT_SOLO_PEAK_MATCHES);
+        if (support === 1 && !fullPeakSupportSnapshots.has(row[0])) {
+          fullPeakSupportSnapshots.set(row[0], snapshots.length - 1);
+        }
+        const excess = Math.max(0, rating - SOLO_ELO_CENTER);
+        peakCandidates.get(row[0]).push(Math.round(rating - excess * (1 - support)));
+      }
     }
-    const history = {snapshots, players: rows, solo: true, version, encoding: 'absolute'};
+    const history = {snapshots, players: rows, peakCandidates, fullPeakSupportSnapshots, solo: true, version, encoding: 'absolute'};
     soloHistoryCache.set(version, history);
     return history;
   }

@@ -144,29 +144,43 @@
   }
 
   let ratingHistoryPromise = null;
+  const ADJUSTED_PEAK_LABEL = 'Adjusted Peak Elo';
   function prepareRatingHistory(data) {
     if (data.rows) return data;
     data.rows = new Map();
     data.peaks = new Map();
     data.peakDates = new Map();
+    if (data.peakCandidates) {
+      data.adjustedPeaks = new Map();
+      data.adjustedPeakDates = new Map();
+    }
     for (const row of data.players) {
       if (data.encoding !== 'absolute') for (let i = 3; i < row.length; i++) row[i] += row[i - 1];
       data.rows.set(row[0], row);
-      const peaks = row.slice();
-      const peakSnapshots = [row[0], row[1], row[1]];
-      for (let i = 3; i < peaks.length; i++) {
-        if (peaks[i] > peaks[i - 1]) {
-          peakSnapshots[i] = row[1] + i - 2;
-        } else {
-          peaks[i] = peaks[i - 1];
-          peakSnapshots[i] = peakSnapshots[i - 1];
-        }
+      recordRatingPeaks(row, data.peaks, data.peakDates);
+      if (data.peakCandidates) {
+        recordRatingPeaks(data.peakCandidates.get(row[0]), data.adjustedPeaks, data.adjustedPeakDates);
       }
-      data.peaks.set(row[0], peaks);
-      data.peakDates.set(row[0], peakSnapshots);
     }
     return data;
   }
+
+  function recordRatingPeaks(row, peaksByPlayer, datesByPlayer) {
+    const [uid, start] = row;
+    const peaks = row.slice();
+    const dates = [uid, start, start];
+    for (let i = 3; i < peaks.length; i++) {
+      if (peaks[i] > peaks[i - 1]) {
+        dates[i] = start + i - 2;
+      } else {
+        peaks[i] = peaks[i - 1];
+        dates[i] = dates[i - 1];
+      }
+    }
+    peaksByPlayer.set(uid, peaks);
+    datesByPlayer.set(uid, dates);
+  }
+
   function soloHistory(version = 'all') {
     return prepareRatingHistory(TBC.soloRatingHistory(version));
   }
@@ -798,10 +812,16 @@
       '<div class="year-bar"><span>By year</span>' + years + '</div></nav>';
   }
 
+  function hasLowPeakSample(data, uid, snapshot) {
+    const row = data?.rows?.get(uid);
+    return Boolean(data?.fullPeakSupportSnapshots && row && snapshot != null && snapshot >= row[1] &&
+      snapshot < (data.fullPeakSupportSnapshots.get(uid) ?? Infinity));
+  }
+
   function ratingSummaryFromHistory(data, uid) {
     const row = data.rows.get(uid);
-    const peakRow = data.peaks.get(uid);
-    const peakSnapRow = data.peakDates.get(uid);
+    const peakRow = (data.adjustedPeaks ?? data.peaks).get(uid);
+    const peakSnapRow = (data.adjustedPeakDates ?? data.peakDates).get(uid);
     if (!row || row.length < 3 || !peakRow || !peakSnapRow) return null;
     const lastOffset = row.length - 1;
     const currentSnapIdx = row[1] + lastOffset - 2;
@@ -813,6 +833,7 @@
       peak: peakRow[lastOffset],
       peakDate: data.snapshots[peakSnapIdx]?.[1] || '',
       peakSnapshot: peakSnapIdx,
+      lowPeakSample: hasLowPeakSample(data, uid, currentSnapIdx),
     };
   }
 
@@ -973,9 +994,13 @@
     rankPreviewDialog.showModal();
   }
 
-  function rankEloHtml(elo, rank) {
+  function lowPeakSampleHtml() {
+    return '<span class="low-sample-warning"><span class="low-sample-icon" aria-hidden="true">!</span>Low sample size</span>';
+  }
+
+  function rankEloHtml(elo, rank, rankContext = '') {
     return elo == null ? '<span class="mut">–</span>' :
-      '<span class="rank-elo">' + rankBadgeHtml(rank) + '<strong>' + num(elo) + '</strong></span>';
+      '<span class="rank-elo">' + rankBadgeHtml(rank, '', rankContext) + '<strong>' + num(elo) + '</strong></span>';
   }
 
   function rankDays(days) {
@@ -2915,7 +2940,7 @@
     const compareHref = SITE_ROOT + 'compare/?p=' + encodeURIComponent(pl.route) + (solo ? '&amp;format=1v1' : '');
     const filteredScope = playersState.v === 'tbc2' || playersState.ts !== 'all';
     const ratingTileNote = (summary) => (!solo && filteredScope ? 'Overall · ' : '') +
-      'Peak ' + summary.peak + (summary.peakDateLabel ? ' · ' + esc(summary.peakDateLabel) : '');
+      (solo ? 'Adjusted peak ' : 'Peak ') + summary.peak + (summary.peakDateLabel ? ' · ' + esc(summary.peakDateLabel) : '');
 
     const subBits = [];
     if (hasDifferentRbx) subBits.push('Roblox: <span translate="no">' + esc(pl.robloxUsername) + '</span>');
@@ -3190,7 +3215,9 @@
             '</h2><div class="section-links"><a href="' + ranksHref(solo) +
             '">Ranks &amp; distribution →</a></div></div><dl class="player-rank-stats">' +
             '<div><dt>Current Elo</dt><dd>' + rankEloHtml(summary.current, ranked.rank) + '</dd></div>' +
-            '<div><dt>Peak Elo</dt><dd>' + rankEloHtml(summary.peak, ranked.peak) + '</dd></div>' +
+            '<div><dt>' + (solo ? ADJUSTED_PEAK_LABEL : 'Peak Elo') + '</dt><dd>' +
+            rankEloHtml(summary.peak, ranked.peak, solo ? 'Best historical rank' : '') +
+            (summary.lowPeakSample ? '<div>' + lowPeakSampleHtml() + '</div>' : '') + '</dd></div>' +
             '<div><dt>Peak rank held</dt><dd>' + rankDays(ranked.peakHeld) + '</dd></div></dl>';
         }
         if (!initialRating) {
@@ -3270,11 +3297,13 @@
   }
 
   function peakRatingValue(uid) {
-    return ratingSeriesValue(scopedRatingData()?.peaks, uid);
+    const data = scopedRatingData();
+    return ratingSeriesValue(data?.adjustedPeaks ?? data?.peaks, uid);
   }
 
   function peakRatingSnapshot(uid) {
-    return ratingSeriesValue(scopedRatingData()?.peakDates, uid);
+    const data = scopedRatingData();
+    return ratingSeriesValue(data?.adjustedPeakDates ?? data?.peakDates, uid);
   }
 
   function ratingColumnsVisible() {
@@ -3312,7 +3341,7 @@
     ['peak', 'Peak Elo', 'peakrating', ['peakrating', 'rating', 'rankheld', 'wins', 'record']],
     ['rankheld', 'Time at peak rank', 'rankheld', ['rankheld', 'peakrating', 'rating', 'wins', 'record']],
     ['1v1', 'Current 1v1 Elo', 'rating', ['rating', 'peakrating', 'rankheld', 'wins', 'record', 'last']],
-    ['1v1-peak', 'Peak 1v1 Elo', 'peakrating', ['peakrating', 'rating', 'rankheld', 'wins', 'record']],
+    ['1v1-peak', 'Adjusted Peak 1v1 Elo', 'peakrating', ['peakrating', 'rating', 'rankheld', 'wins', 'record']],
     ['1v1-rankheld', 'Time at peak 1v1 rank', 'rankheld', ['rankheld', 'peakrating', 'rating', 'wins', 'record']],
     ['wins', 'All-time tournament wins', 'wins', ['wins', 'finals', 'record', 'winrate', 'activity', 'rating']],
     ['tbc2-wins', 'TBC2 tournament wins', 'wins', ['wins', 'finals', 'record', 'winrate', 'activity', 'rating']],
@@ -3326,6 +3355,7 @@
       q: playersState.q, sort: preset.sort, dir: -1, shown: 100,
       v: tbc2 ? 'tbc2' : 'all', ts: solo ? '1v1' : 'all',
     } : playersState;
+    const adjustedPeak = state.ts === '1v1';
     if (!preset && !ratingsAvailableForScope() && RATING_COLUMNS.includes(state.sort)) {
       state.sort = 'wins'; state.dir = -1;
     }
@@ -3340,7 +3370,8 @@
       (preset ? '' :
       '<div class="metric-picker"><span>Columns</span>' + PLAYER_COLS.filter((c) => !c.fixed).map((c) =>
         '<button type="button" data-column="' + c.key + '" aria-pressed="' + state.visible.has(c.key) + '"' +
-        (RATING_COLUMNS.includes(c.key) && !ratingsAvailableForScope() ? ' disabled title="Choose 1v1, or all team sizes across both eras, for rating columns"' : '') + '>' + c.label + '</button>'
+        (RATING_COLUMNS.includes(c.key) && !ratingsAvailableForScope() ? ' disabled title="Choose 1v1, or all team sizes across both eras, for rating columns"' : '') +
+        '>' + (adjustedPeak && c.key === 'peakrating' ? ADJUSTED_PEAK_LABEL : c.label) + '</button>'
       ).join('') + '</div>' +
       '<div class="streak-config" id="streak-config"' + (state.visible.has('streak') ? '' : ' hidden') + '>' +
       '<span>Streak settings</span>' +
@@ -3357,6 +3388,7 @@
       '<input id="rating-snapshot" type="range" min="0" max="0" value="0" disabled aria-label="Statistics tournament group"></div>') +
       '<div class="card players-table-card">' +
       (preset ? '<div class="card-head"><h2>' + preset.label + '</h2><span class="mut small" id="pl-context"></span></div>' : '') +
+      (mode === '1v1-peak' ? '<p class="players-footnote"><a href="' + SITE_ROOT + 'changes/">How Adjusted Peak Elo works</a></p>' : '') +
       '<div class="tbl-wrap" id="pl-table"></div>' +
       '<div class="player-list-actions"><button class="btn" id="pl-more">Show more</button>' +
       '<button class="btn" id="pl-all">Show all</button></div>' +
@@ -3440,10 +3472,13 @@
         const oneVOneAggregates = TBC.aggregatesFor(state.v, '1v1', cutoff);
         const q = state.q.trim().toLowerCase();
         const rows = all;
-        const visibleCols = preset
+        const columns = preset
           ? ['name', ...preset.columns].map(key => PLAYER_COLS.find(c => c.key === key))
           : PLAYER_COLS.filter(c => c.fixed || (state.visible.has(c.key) &&
             (!RATING_COLUMNS.includes(c.key) || ratingsAvailableForScope())));
+        const visibleCols = adjustedPeak ? columns.map(c => c.key === 'peakrating' ? {
+          ...c, label:ADJUSTED_PEAK_LABEL, title:'Highest sample-adjusted Elo by the selected snapshot. The badge shows the best historical rank.',
+        } : c) : columns;
         const tableRatingData = preset ? presetData : scopedRatingData();
         const rankFor = uid => preset || state.ratingSnapshot != null
           ? playerRankAt(tableRatingData, uid, preset ? null : state.ratingSnapshot) : null;
@@ -3460,8 +3495,11 @@
           if (col.key === 'peakrating') {
             const date = preset ? presetSummaries.get(a.uid)?.peakDate :
               tableRatingData?.snapshots[peakRatingSnapshot(a.uid)]?.[1];
-            return rankEloHtml(peakFor(a.uid), rankFor(a.uid)?.peak) +
-              (date ? '<div class="metric-sub">' + esc(fmtDate(date)) + '</div>' : '');
+            const lowSample = preset ? presetSummaries.get(a.uid)?.lowPeakSample :
+              hasLowPeakSample(tableRatingData, a.uid, state.ratingSnapshot);
+            return rankEloHtml(peakFor(a.uid), rankFor(a.uid)?.peak, adjustedPeak ? 'Best historical rank' : '') +
+              (date ? '<div class="metric-sub">' + esc(fmtDate(date)) + '</div>' : '') +
+              (lowSample ? '<div>' + lowPeakSampleHtml() + '</div>' : '');
           }
           if (col.key === 'rankheld') return rankDays(rankFor(a.uid)?.peakHeld);
           if (!preset) return col.html(a);
@@ -3728,14 +3766,15 @@
         '<td class="num">' + (a?.matches ? pct(a.winRate) : '<span class="mut">–</span>') + '</td>' +
         '<td class="num">' + (a ? num(a.entries.length) : '–') + '</td>' +
         '<td class="num"><strong>' + (r ? r.current : '–') + '</strong></td>' +
-        '<td class="num">' + (r ? r.peak : '–') + '</td>' +
+        '<td class="num">' + (r ? r.peak : '–') +
+        (r?.lowPeakSample ? '<div>' + lowPeakSampleHtml() + '</div>' : '') + '</td>' +
         '<td class="mut small nowrap">' + esc(span) + '</td></tr>';
     }).join('');
     return '<div class="card section"><div class="card-head"><h2>Overview</h2><span class="mut small">' +
       (records === ONE_V_ONE_AGG ? '1v1 career stats' : 'All-time career stats') + '</span></div>' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Wins</th><th class="num">Finals</th>' +
       '<th class="num">Match record</th><th class="num">Win %</th><th class="num">Entries</th><th class="num">Rating</th>' +
-      '<th class="num">Peak</th><th>Active</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      '<th class="num">' + (data?.solo ? ADJUSTED_PEAK_LABEL : 'Peak') + '</th><th>Active</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
 
   function viewCompare() {
@@ -4110,6 +4149,17 @@
       '<p>TBC tournaments have eligibility rules that determine who may compete and which results count officially. ' +
       'This archive tracks the skill players showed in the match itself. A completed match won without in-match cheating counts toward a player’s record here, ' +
       'even if TBC excluded the result for eligibility reasons. The original bracket links show TBC’s official rulings.</p></section>' +
+      '<section class="card" id="rating-questions"><h2>Rating Q&amp;A</h2>' +
+      '<h3>Why is Peak 1v1 Elo adjusted?</h3>' +
+      '<p>A short winning streak can produce a high rating from very few results. The peak leaderboard gives those early ratings partial credit while the player builds up a match record.</p>' +
+      '<h3>How much does each rating count?</h3>' +
+      '<p>The adjustment applies to points above 1500. After five full-weight matches, a 1900 rating contributes 1700 toward your peak. At ten, it contributes the full 1900. Ratings at or below 1500 count in full.</p>' +
+      '<h3>What counts toward ten matches?</h3>' +
+      '<p>A rated 1v1 result counts as one match, and a forfeit counts as half. No-contest results carry zero weight. The red <strong>Low sample size</strong> warning marks snapshots with fewer than ten full-weight matches.</p>' +
+      '<h3>Do my first ten matches still count?</h3>' +
+      '<p>Yes. All earlier results contribute to the rating under the usual recency and forfeit rules. Once you reach ten full-weight matches, the rating at that snapshot gets full credit toward your peak. Earlier snapshots keep their original adjustment.</p>' +
+      '<h3>Why can my Current Elo be higher than my adjusted peak?</h3>' +
+      '<p>Current Elo shows the recorded rating in full. Adjusted Peak Elo shows the best value after applying the match-count rule at each snapshot. Rating history, Overall Elo, rank badges and Peak Held still use the recorded ratings.</p></section>' +
       cards +
       '<section class="card"><h2>How ratings use these edits</h2>' +
       '<p>Overall Elo and match win probabilities are estimates reconstructed from the original exports and the 2022–2024 edits. ' +
