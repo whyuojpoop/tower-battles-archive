@@ -802,11 +802,13 @@
     return '<header class="page-banner"><h1>' + esc(title) + '</h1>' + details + '</header>';
   }
 
-  function playersHref(view = '', solo = false) {
+  function playersHref(view = '', solo = false, custom = false) {
     const params = new URLSearchParams();
     if (view) params.set('view', view);
     if (solo) params.set('format', '1v1');
-    return SITE_ROOT + 'players/' + (params.size ? '?' + params : '');
+    if (custom) params.set('custom', '1');
+    const query = params.toString();
+    return SITE_ROOT + 'players/' + (query ? '?' + query : '');
   }
 
   function ratingFormatLinks(overallHref, soloHref, solo) {
@@ -815,20 +817,34 @@
       '<a href="' + esc(soloHref) + '"' + (solo ? ' aria-current="page"' : '') + '>1v1</a></nav>';
   }
 
-  function playersSectionHtml(view = '', solo = false) {
+  function playersSectionHtml(view = '', solo = false, custom = false) {
     const viewingTable = view !== 'best';
     const active = ' class="active" aria-current="page"';
     const years = ARCHIVE_YEARS.map((year) =>
-      '<a href="' + esc(playersHref(year, solo)) + '"' + (view === String(year) ? active : '') + '>' + year + '</a>'
+      '<a href="' + esc(playersHref(year, solo, custom)) + '"' + (view === String(year) ? active : '') + '>' + year + '</a>'
     ).join('');
-    const allYears = '<a href="' + esc(playersHref('', solo)) + '"' +
+    const allYears = '<a href="' + esc(playersHref('', solo, custom)) + '"' +
       (viewingTable && !ARCHIVE_YEARS.includes(Number(view)) ? active : '') + '>All years</a>';
     return '<header class="page-banner page-banner-actions"><h1>Players &amp; Rankings</h1>' +
       '<a class="btn" href="' + SITE_ROOT + 'compare/">Compare players →</a></header>' +
       '<nav aria-label="Players and rankings"><div class="tabs">' +
-      '<a href="' + esc(playersHref('', solo)) + '"' + (viewingTable ? active : '') + '>Player table</a>' +
+      '<a href="' + esc(playersHref('', solo, custom)) + '"' + (viewingTable ? active : '') + '>Player table</a>' +
       '<a href="' + esc(playersHref('best', solo)) + '"' + (view === 'best' ? active : '') + '>Elo history</a></div>' +
       '<div class="year-bar players-years"><span>By year</span>' + allYears + years + '</div></nav>';
+  }
+
+  function playerBrowseControls(period, solo, custom) {
+    return ratingFormatLinks(playersHref(period, false, custom), playersHref(period, true, custom), solo) +
+      '<a class="btn" id="pl-custom" href="' + esc(playersHref(period, solo, !custom)) + '">' +
+      (custom ? 'Back to overview' : 'Custom search') + '</a>';
+  }
+
+  function playerBrowseFocus(custom) {
+    const control = document.activeElement;
+    if (control?.id === 'pl-custom') return custom ? '#pl-q' : '#pl-custom';
+    if (control?.closest('.players-years')) return '.players-years [aria-current]';
+    if (control?.closest('.player-search .rank-format')) return '.player-search .rank-format [aria-current]';
+    return null;
   }
 
   function hasLowRatingSample(data, uid, snapshot) {
@@ -2221,6 +2237,81 @@
       groups.slice().reverse().map(eventCardHtml).join('') + '</div></section>';
   }
 
+  function viewPlayerOverview(year, solo) {
+    const period = year ? String(year) : '';
+    const teamSize = solo ? '1v1' : 'all';
+    const profileQuery = solo ? '?format=1v1' : '';
+    const title = (year ? period : 'All-time') + (solo ? ' 1v1' : '') + ' Rankings' + (year ? ' & Results' : '');
+    const records = TBC.aggregatesFor('all', teamSize, null, year);
+    const brackets = TBC.tournaments.filter(t => (!year || t.year === year) && (!solo || t.teamSize === '1v1'));
+    const groupCount = new Set(brackets.map(t => t.groupIdx)).size;
+    const matchCount = brackets.reduce((count, t) => count + t.matches.length, 0);
+    const focusSelection = playerBrowseFocus(false);
+    let html = playersSectionHtml(period, solo) + '<div class="filters player-search">' +
+      playerBrowseControls(period, solo, false) + '</div><h2>' + esc(title) + '</h2>';
+
+    if (!records.size) {
+      html += '<p class="lede">No ' + (solo ? '1v1 ' : '') + 'tournaments recorded' +
+        (year ? ' in ' + year : '') + '.</p>';
+    } else {
+      const soloRecords = TBC.aggregatesFor('all', '1v1', null, year);
+      const winners = [...records.values()].sort((a, b) => TBC.comparePlayersDefault(a, b, soloRecords)).slice(0, 25);
+      html += '<div class="home-stats year-stats">' +
+        '<span><strong>' + num(groupCount) + '</strong> tournaments</span>' +
+        '<span>·</span><span><strong>' + num(brackets.length) + '</strong> brackets</span>' +
+        '<span>·</span><span><strong>' + num(records.size) + '</strong> active players</span>' +
+        '<span>·</span><span><strong>' + num(matchCount) + '</strong> matches</span></div>' +
+        '<div class="grid-2"><section class="card" id="year-wins-card">' +
+        '<div class="card-head"><h2>Most ' + (year ? year + ' ' : '') + 'tournament wins</h2>' +
+        '<span class="mut small">Top 25 active players</span></div>' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th>' +
+        '<th class="num">Wins</th><th class="num">Match record</th><th class="num">Entries</th></tr></thead><tbody>' +
+        winners.map((a, index) =>
+          '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(a.uid, profileQuery) + '</td>' +
+          '<td class="num"><strong>' + (a.wins.length ? '🏆 ' + a.wins.length : '–') + '</strong></td>' +
+          '<td class="num">' + wlHtml(a.mw, a.ml, a.nc) + '</td><td class="num">' + num(a.entries.length) + '</td></tr>'
+        ).join('') + '</tbody></table></div></section>' +
+        '<section class="card" id="year-ratings-card"><div class="card-head"><h2>Top 25 estimated Elo' +
+        (year ? ' (' + year + ')' : '') + '</h2><span class="mut small" id="year-rating-date" role="status">' +
+        'Loading ratings…</span></div><div id="year-rating-table"></div></section></div>' +
+        (year ? playerYearResults(year, solo) : '');
+    }
+
+    render('players', title, html, root => {
+      if (focusSelection) root.querySelector(focusSelection)?.focus({preventScroll: true});
+      const container = root.querySelector('#year-rating-table');
+      const date = root.querySelector('#year-rating-date');
+      if (!container) return;
+      loadRatingHistory(solo).then(data => {
+        if (!container.isConnected) return;
+        const index = year ? data.snapshots.findLastIndex(([, day]) => day.startsWith(period + '-')) :
+          data.snapshots.length - 1;
+        if (index < 0) {
+          date.textContent = 'No rating snapshots';
+          return;
+        }
+        const ranked = [...data.rows.keys()].filter(uid => TBC.players.has(uid))
+          .map(uid => ({uid, rating: ratingSeriesValue(data.rows, uid, index)}))
+          .filter(item => item.rating != null)
+          .sort((a, b) => b.rating - a.rating || (records.get(b.uid)?.mw || 0) - (records.get(a.uid)?.mw || 0) ||
+            playerName(a.uid).localeCompare(playerName(b.uid), undefined, {sensitivity: 'base'}))
+          .slice(0, 25);
+        date.textContent = 'As of ' + fmtDate(data.snapshots[index][1]);
+        replaceAvatarHtml(container, '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th>' +
+          '<th>Player</th><th class="num">Elo</th><th class="num">Wins</th><th class="num">Match record</th></tr></thead><tbody>' +
+          ranked.map(({uid, rating}, rank) => {
+            const rec = records.get(uid);
+            return '<tr><td class="rank">' + (rank + 1) + '</td><td>' + playerWithAvatar(uid, profileQuery) + '</td>' +
+              '<td class="num"><strong>' + num(rating) + '</strong></td>' +
+              '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
+              '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml, rec.nc) : '<span class="mut">Inactive</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></div>');
+      }).catch(() => {
+        if (container.isConnected) date.textContent = 'Could not load ratings';
+      });
+    });
+  }
+
   /* ---------- events ---------- */
 
   const eventsState = { q: '', year: '', version: '', ts: '', videos: false };
@@ -3235,7 +3326,7 @@
     q: '', sort: 'wins', dir: -1, shown: 100, v: 'all', ts: 'all',
     visible: new Set(['wins', 'finals', 'record', 'winrate', 'activity', 'rating', 'peakrating', 'rankheld', 'last']),
     streakPeriod: 'historical', streakType: 'wins', streakContinuous: false,
-    year: null, ratingSnapshot: null, customSearchOpen: false,
+    year: null, ratingSnapshot: null,
   };
 
   function scopeFilterHtml(state) {
@@ -3324,19 +3415,14 @@
     const yearTitle = year ? year + (solo ? ' 1v1' : '') + ' rankings' : '';
     const emptyPeriod = year && !TBC.aggregatesFor('all', teamSize, null, year).size;
     const ratingColumnsVisible = () => !preset && !emptyPeriod && RATING_COLUMNS.some(key => state.visible.has(key));
-    const activeControl = document.activeElement.closest('.players-years, .player-search .rank-format');
-    const focusSelection = activeControl?.matches('.players-years') ? '.players-years [aria-current]' :
-      activeControl ? '.player-search .rank-format [aria-current]' : null;
-    const html = playersSectionHtml(period || mode, solo) +
+    const focusSelection = playerBrowseFocus(!preset);
+    const html = playersSectionHtml(period || mode, solo, !preset) +
       '<div class="filters player-search">' +
       '<input type="search" id="pl-q" aria-label="Search players" placeholder="Search players…" value="' + esc(state.q) + '">' +
-      (preset ? '' : ratingFormatLinks(playersHref(period), playersHref(period, true), solo) +
-      '<button type="button" class="btn" id="pl-custom" aria-controls="pl-options" aria-expanded="' +
-      state.customSearchOpen + '">Custom search</button>') +
+      (preset ? '' : playerBrowseControls(period, solo, true)) +
       '<span class="count" id="pl-count" aria-live="polite"></span></div>' +
       (preset ? '' :
-      '<div id="pl-options"' + (state.customSearchOpen ? '' : ' hidden') + '>' +
-      '<div class="metric-picker" role="group" aria-labelledby="pl-columns"><span id="pl-columns">Columns</span>' +
+      '<div class="metric-picker" id="pl-options" role="group" aria-labelledby="pl-columns"><span id="pl-columns">Columns</span>' +
       PLAYER_COLS.filter((c) => !c.fixed).map((c) =>
         '<button type="button" data-column="' + c.key + '" aria-pressed="' + state.visible.has(c.key) + '"' +
         '>' + (adjustedPeak && c.key === 'peakrating' ? ADJUSTED_PEAK_LABEL : c.label) + '</button>'
@@ -3350,7 +3436,7 @@
       '<option value="wins"' + (state.streakType === 'wins' ? ' selected' : '') + '>Win streak</option>' +
       '<option value="entries"' + (state.streakType === 'entries' ? ' selected' : '') + '>Entry streak</option></select>' +
       '<label id="streak-continuous-wrap"' + (state.streakType === 'wins' ? '' : ' hidden') + '>' +
-      '<input id="streak-continuous" type="checkbox"' + (state.streakContinuous ? ' checked' : '') + '> Continuous tournaments</label></div></div>' +
+      '<input id="streak-continuous" type="checkbox"' + (state.streakContinuous ? ' checked' : '') + '> Continuous tournaments</label></div>' +
       '<div class="rating-config" id="rating-config"' + (ratingColumnsVisible() ? '' : ' hidden') + '>' +
       '<div class="rating-config-head"><span>Statistics snapshot</span><output id="rating-snapshot-label">Loading rating history…</output></div>' +
       '<input id="rating-snapshot" type="range" min="0" max="0" value="0" disabled aria-label="Statistics tournament group"></div>') +
@@ -3364,7 +3450,7 @@
       '<button class="btn" id="pl-all">Show all</button></div>' +
       (preset && preset.sort !== 'wins' ? '' :
         '<p class="players-footnote">Finals only count actual elimination final matches; round-robin second place is excluded. Win % sorting requires 20 completed matches.</p>') +
-      '</div>' + (year ? playerYearResults(year, solo) : '');
+      '</div>';
 
     render('players', yearTitle || 'Players & Rankings', html, (root) => {
       if (focusSelection) root.querySelector(focusSelection)?.focus({preventScroll: true});
@@ -3541,13 +3627,6 @@
       $all.addEventListener('click', () => { state.shown = Number.MAX_SAFE_INTEGER; draw(); });
       draw();
       if (preset) return;
-      const $custom = root.querySelector('#pl-custom');
-      const $options = root.querySelector('#pl-options');
-      $custom.addEventListener('click', () => {
-        state.customSearchOpen = !state.customSearchOpen;
-        $options.hidden = !state.customSearchOpen;
-        $custom.setAttribute('aria-expanded', String(state.customSearchOpen));
-      });
       root.querySelector('#streak-period').addEventListener('change', (e) => {
         state.streakPeriod = e.target.value;
         state.shown = 100;
@@ -4345,8 +4424,10 @@
           (legacyHash ? '' : location.hash));
       }
       if (view === 'best') return viewBestPlayers();
-      const solo = PLAYER_RANKING_PRESETS.has(view) ? view.startsWith('1v1') : params.get('format') === '1v1';
-      return viewPlayers(year ? '' : view, year, solo);
+      if (PLAYER_RANKING_PRESETS.has(view)) return viewPlayers(view, null, view.startsWith('1v1'));
+      const solo = params.get('format') === '1v1';
+      if (params.get('custom') === '1') return viewPlayers('', year, solo);
+      return viewPlayerOverview(year, solo);
     }
     if (seg[0] === 'compare') {
       replaceLegacyHash(legacyHash, SITE_ROOT + 'compare/');

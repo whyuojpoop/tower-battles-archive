@@ -365,10 +365,6 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 .filters .count { color: var(--muted); font-size: 13px; margin-left: auto; }
 .player-search input[type="search"] { flex: 1 1 220px; min-width: 0; max-width: 320px; }
 .player-search .rank-format a { min-width: 66px; }
-.player-search button[aria-expanded="true"] {
-  background: var(--accent-wash);
-  color: var(--accent-ink);
-}
 @media (max-width: 640px) {
   .player-search input[type="search"] { flex-basis: 100%; max-width: none; }
 }
