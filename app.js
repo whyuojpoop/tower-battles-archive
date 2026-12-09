@@ -1145,12 +1145,13 @@
   const rankHistoryCache = new WeakMap();
   const currentLadderCache = new WeakMap();
   const ACTIVE_MATCH_MINIMUM = 5;
-  const ELO_ACTIVITY_RULE = 'Players need ' + ACTIVE_MATCH_MINIMUM +
-    ' played matches in the last 12 months in this ladder to hold a current rank. Forfeits and no contests are excluded.';
+  const ELO_ACTIVITY_RULE = 'Necrolord and Void Sovereign require ' + ACTIVE_MATCH_MINIMUM +
+    ' played matches in the last 12 months in this ladder. The activity count excludes forfeits and no contests. ' +
+    'All players are eligible for Recruit, Warlord, and Phantom.';
 
-  function rankSizes(count) {
-    const voidCount = Math.min(count, VOID_PLACES);
-    const necrolord = Math.min(count - voidCount, Math.round(count * 0.02));
+  function rankSizes(count, upperTierLimit = count) {
+    const voidCount = Math.min(upperTierLimit, VOID_PLACES);
+    const necrolord = Math.min(upperTierLimit - voidCount, Math.round(count * 0.02));
     const phantom = Math.min(count - voidCount - necrolord, Math.round(count * 0.075));
     const recruit = Math.min(count - voidCount - necrolord - phantom, Math.round(count * 0.70));
     const warlord = count - recruit - phantom - necrolord - voidCount;
@@ -1178,16 +1179,30 @@
     date.setUTCFullYear(date.getUTCFullYear() - 1);
     if (date.getUTCMonth() !== month) date.setUTCDate(0);
     const counts = TBC.playedMatchCounts(date.toISOString().slice(0, 10), today, data.solo, data.version);
-    const rows = sortedCurrentRatings(data).map(item => {
-      const matches = counts.get(item.uid) ?? 0;
-      return {...item, matches, inactive:matches < ACTIVE_MATCH_MINIMUM};
+    const rows = sortedCurrentRatings(data).map(item => ({...item, matches:counts.get(item.uid) ?? 0}));
+    let upperTierCount = 0;
+    let lastUpperTierIndex = -1;
+    let skipped = 0;
+    // Fill the upper tiers in Elo order. Each candidate's cutoff accounts for
+    // the players ahead who would have to be excluded to award that place.
+    for (const [index, item] of rows.entries()) {
+      if (item.matches < ACTIVE_MATCH_MINIMUM) {
+        skipped++;
+        continue;
+      }
+      const sizes = rankSizes(rows.length - skipped);
+      if (upperTierCount >= sizes[VOID_TIER] + sizes[NECROLORD_TIER]) break;
+      upperTierCount++;
+      lastUpperTierIndex = index;
+    }
+    const active = rows.filter((item, index) => {
+      item.inactive = index < lastUpperTierIndex && item.matches < ACTIVE_MATCH_MINIMUM;
+      return !item.inactive;
     });
-    const active = rows.filter(item => !item.inactive);
-    const sizes = rankSizes(active.length);
-    const wouldBeSizes = rankSizes(active.length + 1);
+    const sizes = rankSizes(active.length, upperTierCount);
     let place = 1;
     for (const item of rows) {
-      item.rank = rankAtPlace(place, item.inactive ? wouldBeSizes : sizes);
+      item.rank = rankAtPlace(place, sizes);
       if (!item.inactive) place++;
     }
     const result = {today, rows, active, sizes, byPlayer:new Map(rows.map(item => [item.uid, item]))};
@@ -1381,7 +1396,7 @@
           return;
         }
         const snapshotDate = data.snapshots.at(-1)[1];
-        snapshot.innerHTML = '<strong>' + num(standings.length) + ' active of ' + num(ladder.rows.length) +
+        snapshot.innerHTML = '<strong>' + num(standings.length) + ' ranked of ' + num(ladder.rows.length) +
           ' rated players</strong>' +
           '<span aria-hidden="true"> · </span><time datetime="' + esc(snapshotDate) + '">' +
           esc(fmtDate(snapshotDate)) + '</time>';
@@ -1397,17 +1412,17 @@
         const bands = RANK_TIERS.map((tier, index) => {
           const count = sizes[index];
           const start = end - count;
-          const lower = (standings.length - end) / (standings.length || 1);
-          const upper = (standings.length - start) / (standings.length || 1);
+          const lower = (standings.length - end) / standings.length;
+          const upper = (standings.length - start) / standings.length;
           const low = standings[end - 1]?.current, high = standings[start]?.current;
-          const elo = !count ? 'No active players' : (low === high ? num(low) : num(low) + '–' + num(high)) + ' Elo';
+          const elo = !count ? 'No ranked players' : (low === high ? num(low) : num(low) + '–' + num(high)) + ' Elo';
           end = start;
           return '<article class="card rank-tier-card" style="--rank-color:' + tier.color + '">' +
             '<div class="rank-tier-art">' + rankBadgeHtml({tier:index}, 'rank-badge-large') + '</div>' +
             '<div class="rank-tier-details"><h3>' + tier.name + '</h3>' +
             '<p class="rank-tier-elo">' + elo + '</p>' +
-            '<p>' + num(count) + (count === 1 ? ' active player' : ' active players') + ' · ' +
-            formatPct(count / (standings.length || 1)) + '</p>' +
+            '<p>' + num(count) + (count === 1 ? ' ranked player' : ' ranked players') + ' · ' +
+            formatPct(count / standings.length) + '</p>' +
             '<p>' + formatPct(lower) + '–' + formatPct(upper) + ' percentile</p>' +
             (count && index >= NECROLORD_TIER ? '<p>Places #' + (start + 1) + '–#' + (start + count) + '</p>' : '') +
             '</div></article>';
@@ -1416,14 +1431,14 @@
           .map(([uid, series]) => ({uid, days:series.at(-1).totalOne}))
           .sort((a, b) => b.days - a.days || playerName(a.uid).localeCompare(playerName(b.uid)));
         const currentLink = '<a href="' + playersHref(solo ? '1v1' : 'current', solo) + '">Current Elo leaderboard →</a>';
-        const ladderHtml = standings.length ?
+        const ladderHtml =
           '<section class="rank-section" aria-labelledby="rank-tiers-title"><h2 id="rank-tiers-title">Rank tiers</h2>' +
           '<p class="mut small">Tier percentages and percentile ranges use the ' + num(standings.length) +
-          ' active players in this ladder. Tier targets are rounded to whole players.</p>' +
+          ' players eligible for a current rank. Tier targets are rounded to whole players.</p>' +
           '<div class="rank-tier-grid">' + bands + '</div></section>' +
           '<div class="rank-overview rank-section">' +
           '<section class="card rank-distribution"><h2>Elo distribution</h2>' +
-          '<p class="rank-chart-label">Active players per Elo range</p>' + rankDistributionLine(standings, sizes) +
+          '<p class="rank-chart-label">Ranked players per Elo range</p>' + rankDistributionLine(standings, sizes) +
           '<details class="rank-rules"><summary>How ranks are assigned</summary>' +
           '<p>' + ELO_ACTIVITY_RULE + ' Void Sovereign covers the top ' + VOID_PLACES +
           ' places. Necrolord starts at #' + (VOID_PLACES + 1) +
@@ -1431,9 +1446,7 @@
           'At equal Elo, match wins and player name break ties, so tier Elo ranges can overlap. ' +
           '<a href="' + SITE_ROOT + 'changes/">How provisional Elo works</a>.</p></details></section>' +
           '<section class="card rank-podium"><h2>Current top three</h2><ol>' + podium + '</ol>' +
-          '<p class="small">' + currentLink + '</p></section></div>' :
-          '<section class="card rank-section"><p>No players meet the current activity requirement. ' +
-          ELO_ACTIVITY_RULE + '</p><p>' + currentLink + '</p></section>';
+          '<p class="small">' + currentLink + '</p></section></div>';
         replaceAvatarHtml(body, ladderHtml +
           '<section class="card rank-section rank-reigns"><h2>Most time at #1</h2>' +
           '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Total time at #1</th></tr></thead><tbody>' +
@@ -1696,7 +1709,7 @@
         }).join('');
         replaceAvatarHtml(container,
           '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Rating</th><th class="num">Peak</th><th class="num">Wins</th><th class="num">Record</th></tr></thead><tbody>' +
-          (rows || '<tr><td colspan="6" class="mut">No players meet the current activity requirement.</td></tr>') +
+          (rows || '<tr><td colspan="6" class="mut">No rated players yet.</td></tr>') +
           '</tbody></table></div>' +
           '<p class="card-foot"><a href="' + playersHref('current') + '">Current Elo leaderboard →</a><a href="' +
           SITE_ROOT + 'compare/">Compare →</a></p>');
