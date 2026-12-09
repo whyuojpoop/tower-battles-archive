@@ -2522,6 +2522,8 @@
       groups.slice().reverse().map(eventCardHtml).join('') + '</div></section>';
   }
 
+  const YEAR_RANKING_BATCH = 25;
+
   function viewPlayerOverview(year, solo) {
     const period = year ? String(year) : '';
     const teamSize = solo ? '1v1' : 'all';
@@ -2532,6 +2534,7 @@
     const groupCount = new Set(brackets.map(t => t.groupIdx)).size;
     const matchCount = brackets.reduce((count, t) => count + t.matches.length, 0);
     const focusSelection = playerBrowseFocus(false);
+    let winners = [];
     let html = playersSectionHtml(period, solo) + '<div class="filters player-search">' +
       playerBrowseControls(period, solo, false) + '</div><h2>' + esc(title) + '</h2>';
 
@@ -2540,7 +2543,7 @@
         (year ? ' in ' + year : '') + '.</p>';
     } else {
       const soloRecords = TBC.aggregatesFor('all', '1v1', null, year);
-      const winners = [...records.values()].sort((a, b) => TBC.comparePlayersDefault(a, b, soloRecords)).slice(0, 25);
+      winners = [...records.values()].sort((a, b) => TBC.comparePlayersDefault(a, b, soloRecords));
       html += '<div class="home-stats year-stats">' +
         '<span><strong>' + num(groupCount) + '</strong> tournaments</span>' +
         '<span>·</span><span><strong>' + num(brackets.length) + '</strong> brackets</span>' +
@@ -2548,17 +2551,15 @@
         '<span>·</span><span><strong>' + num(matchCount) + '</strong> matches</span></div>' +
         '<div class="grid-2"><section class="card" id="year-wins-card">' +
         '<div class="card-head"><h2>Most ' + (year ? year + ' ' : '') + 'tournament wins</h2>' +
-        '<span class="mut small">Top 25 active players</span></div>' +
+        '<span class="mut small" id="year-wins-count" role="status"></span></div>' +
         '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th>' +
-        '<th class="num">Wins</th><th class="num">Match record</th><th class="num">Entries</th></tr></thead><tbody>' +
-        winners.map((a, index) =>
-          '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(a.uid, profileQuery) + '</td>' +
-          '<td class="num"><strong>' + (a.wins.length ? '🏆 ' + a.wins.length : '–') + '</strong></td>' +
-          '<td class="num">' + wlHtml(a.mw, a.ml, a.nc) + '</td><td class="num">' + num(a.entries.length) + '</td></tr>'
-        ).join('') + '</tbody></table></div></section>' +
-        '<section class="card" id="year-ratings-card"><div class="card-head"><h2>Top 25 estimated Elo' +
+        '<th class="num">Wins</th><th class="num">Match record</th><th class="num">Entries</th></tr></thead>' +
+        '<tbody></tbody></table></div></section>' +
+        '<section class="card" id="year-ratings-card"><div class="card-head"><h2>Estimated Elo' +
         (year ? ' (' + year + ')' : '') + '</h2><span class="mut small" id="year-rating-date" role="status">' +
         'Loading ratings…</span></div><div id="year-rating-table"></div></section></div>' +
+        '<div class="player-list-actions"><button type="button" class="btn" id="year-rankings-more" ' +
+        'aria-controls="year-wins-card year-rating-table" hidden>Generate more</button></div>' +
         (year ? playerYearResults(year, solo) : '');
     }
 
@@ -2568,6 +2569,52 @@
       const container = root.querySelector('#year-rating-table');
       const date = root.querySelector('#year-rating-date');
       if (!container) return;
+      const winsBody = root.querySelector('#year-wins-card tbody');
+      const winsCount = root.querySelector('#year-wins-count');
+      const more = root.querySelector('#year-rankings-more');
+      let shown = YEAR_RANKING_BATCH;
+      let ratings = [];
+
+      function updateMore() {
+        more.hidden = shown >= Math.max(winners.length, ratings.length);
+      }
+
+      function drawWins() {
+        const count = Math.min(shown, winners.length);
+        winsCount.textContent = 'Showing ' + num(count) + ' of ' + num(winners.length) + ' active players';
+        replaceAvatarHtml(winsBody, winners.slice(0, count).map((a, index) =>
+          '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(a.uid, profileQuery) + '</td>' +
+          '<td class="num"><strong>' + (a.wins.length ? '🏆 ' + a.wins.length : '–') + '</strong></td>' +
+          '<td class="num">' + wlHtml(a.mw, a.ml, a.nc) + '</td><td class="num">' + num(a.entries.length) + '</td></tr>'
+        ).join(''));
+      }
+
+      function drawRatings() {
+        if (!ratings.length) return;
+        replaceAvatarHtml(container, '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th>' +
+          '<th>Player</th><th class="num">Elo</th><th class="num">Wins</th><th class="num">Match record</th></tr></thead><tbody>' +
+          ratings.slice(0, shown).map(({uid, rating}, rank) => {
+            const rec = records.get(uid);
+            return '<tr><td class="rank">' + (rank + 1) + '</td><td>' + playerWithAvatar(uid, profileQuery) + '</td>' +
+              '<td class="num"><strong>' + num(rating) + '</strong></td>' +
+              '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
+              '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml, rec.nc) : '<span class="mut">Inactive</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></div>');
+      }
+
+      more.addEventListener('click', () => {
+        const previous = shown;
+        shown += YEAR_RANKING_BATCH;
+        drawWins();
+        drawRatings();
+        updateMore();
+        const firstNewRow = winsBody.rows[previous] || container.querySelector('tbody')?.rows[previous];
+        firstNewRow?.scrollIntoView({block: 'center', inline: 'nearest'});
+        firstNewRow?.querySelector('a')?.focus({preventScroll: true});
+      });
+      drawWins();
+      updateMore();
+
       loadRatingHistory(solo).then(data => {
         if (!container.isConnected) return;
         const index = year ? data.snapshots.findLastIndex(([, day]) => day.startsWith(period + '-')) :
@@ -2576,22 +2623,14 @@
           date.textContent = 'No rating snapshots';
           return;
         }
-        const ranked = [...data.rows.keys()].filter(uid => TBC.players.has(uid))
+        ratings = [...data.rows.keys()].filter(uid => TBC.players.has(uid))
           .map(uid => ({uid, rating: ratingSeriesValue(data.rows, uid, index)}))
           .filter(item => item.rating != null)
           .sort((a, b) => b.rating - a.rating || (records.get(b.uid)?.mw || 0) - (records.get(a.uid)?.mw || 0) ||
-            playerName(a.uid).localeCompare(playerName(b.uid), undefined, {sensitivity: 'base'}))
-          .slice(0, 25);
+            playerName(a.uid).localeCompare(playerName(b.uid), undefined, {sensitivity: 'base'}));
         date.textContent = 'As of ' + fmtDate(data.snapshots[index][1]);
-        replaceAvatarHtml(container, '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th>' +
-          '<th>Player</th><th class="num">Elo</th><th class="num">Wins</th><th class="num">Match record</th></tr></thead><tbody>' +
-          ranked.map(({uid, rating}, rank) => {
-            const rec = records.get(uid);
-            return '<tr><td class="rank">' + (rank + 1) + '</td><td>' + playerWithAvatar(uid, profileQuery) + '</td>' +
-              '<td class="num"><strong>' + num(rating) + '</strong></td>' +
-              '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
-              '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml, rec.nc) : '<span class="mut">Inactive</span>') + '</td></tr>';
-          }).join('') + '</tbody></table></div>');
+        drawRatings();
+        updateMore();
       }).catch(() => {
         if (container.isConnected) date.textContent = 'Could not load ratings';
       });
@@ -3770,12 +3809,15 @@
       const $count = root.querySelector('#pl-count');
       const $more = root.querySelector('#pl-more');
       const $all = root.querySelector('#pl-all');
+      const $search = root.querySelector('#pl-q');
       const $streakConfig = root.querySelector('#streak-config');
       const $streakContinuousWrap = root.querySelector('#streak-continuous-wrap');
       const $ratingConfig = root.querySelector('#rating-config');
       const $ratingSlider = root.querySelector('#rating-snapshot');
       const $ratingLabel = root.querySelector('#rating-snapshot-label');
       let ratingDrawTimer = 0;
+      let searchTimer;
+      let pendingSearchScroll = null;
       let presetData;
       let tableHistory;
       let presetSummaries = new Map();
@@ -3839,6 +3881,15 @@
         });
       }
 
+      function scrollToSearchMatch() {
+        if (!pendingSearchScroll) return;
+        const row = $t.querySelector('.player-search-match') ||
+          (pendingSearchScroll === 'first' && $t.querySelector('tbody tr'));
+        if (!row) return;
+        pendingSearchScroll = null;
+        row.scrollIntoView({block: 'center', inline: 'nearest'});
+      }
+
       function draw() {
         if (!$t.isConnected) return;
         const snapshot = ratingColumnsVisible() ? tableHistory?.snapshots[state.ratingSnapshot] : null;
@@ -3899,15 +3950,30 @@
         });
         const ranked = rows.map((player, index) => ({player, rank: index + 1}));
         const matches = q ? ranked.filter(({player}) => playerSearchText(player.uid).includes(q)) : ranked;
+        let found;
+        if (q) {
+          found = matches.length === 1 ? matches[0] :
+            matches.find(({player}) => playerName(player.uid).toLowerCase() === q);
+          if (!found) {
+            const exact = matches.filter(({player}) => {
+              const profile = TBC.players.get(player.uid);
+              return profile && playerSearchNames(profile).includes(q);
+            });
+            if (exact.length === 1) found = exact[0];
+          }
+        }
         $count.textContent = rankingByElo && !presetRank.size ? '' : num(matches.length) + ' players';
-        const shown = matches.slice(0, state.shown);
+        const limit = Math.max(state.shown, found ? matches.indexOf(found) + 1 : 0);
+        const shown = matches.slice(0, limit);
         let s = '<table class="tbl"><thead><tr><th class="rank">#</th>' + visibleCols.map((c) =>
           '<th class="sortable' + (c.num ? ' num' : '') + '"' +
           (state.sort === c.key ? ' aria-sort="' + (state.dir < 0 ? 'descending' : 'ascending') + '"' : '') + (c.title ? ' title="' + esc(c.title) + '"' : '') + '><button type="button" data-k="' + c.key + '">' + c.label +
           (state.sort === c.key ? ' <span class="arrow">' + (state.dir < 0 ? '▼' : '▲') + '</span>' : '') + '</button></th>').join('') +
           '</tr></thead><tbody>';
-        shown.forEach(({player, rank}, index) => {
-          s += '<tr><td class="rank">' + (preset ? rank : index + 1) + '</td>' + visibleCols.map(c =>
+        shown.forEach((row, index) => {
+          const {player, rank} = row;
+          s += '<tr' + (row === found ? ' class="player-search-match"' : '') + '><td class="rank">' +
+            (preset ? rank : index + 1) + '</td>' + visibleCols.map(c =>
             '<td' + (c.num ? ' class="num"' : '') + '>' + cellHtml(c, player) + '</td>').join('') + '</tr>';
         });
         s += '</tbody></table>';
@@ -3917,7 +3983,7 @@
           s += '<p class="players-footnote">' + message + '</p>';
         }
         replaceAvatarHtml($t, s);
-        const hasMore = matches.length > state.shown;
+        const hasMore = matches.length > limit;
         $more.style.display = hasMore ? '' : 'none';
         $all.style.display = hasMore ? '' : 'none';
         $t.querySelectorAll('th.sortable button').forEach((button) => {
@@ -3929,11 +3995,27 @@
             draw();
           });
         });
+        scrollToSearchMatch();
       }
-      root.querySelector('#pl-q').addEventListener('input', (e) => {
-        state.q = playersState.q = e.target.value;
+      $search.addEventListener('input', (event) => {
+        clearTimeout(searchTimer);
+        pendingSearchScroll = null;
+        state.q = playersState.q = $search.value;
         state.shown = 100;
         draw();
+        if (event.isComposing || !state.q.trim()) return;
+        searchTimer = setTimeout(() => {
+          if (!$search.isConnected) return;
+          pendingSearchScroll = 'match';
+          scrollToSearchMatch();
+        }, 300);
+      });
+      $search.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing || !state.q.trim()) return;
+        event.preventDefault();
+        clearTimeout(searchTimer);
+        pendingSearchScroll = 'first';
+        scrollToSearchMatch();
       });
       $more.addEventListener('click', () => { state.shown += 200; draw(); });
       $all.addEventListener('click', () => { state.shown = Number.MAX_SAFE_INTEGER; draw(); });

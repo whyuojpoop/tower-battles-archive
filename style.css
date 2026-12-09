@@ -526,6 +526,7 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 .tbl td { border-bottom: 1px solid var(--hairline); }
 .tbl tr:last-child td { border-bottom: 0; }
 .tbl tbody tr:hover { background: var(--surface-2); }
+.tbl tbody tr.player-search-match { background: var(--accent-wash); }
 .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tbl th.sortable { cursor: pointer; user-select: none; }
 .tbl th.sortable:hover { color: var(--ink); }
@@ -638,6 +639,7 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
 .rating-config output { color: var(--ink-2); font-size: 12px; text-align: right; }
 .rating-config input[type="range"] { display: block; width: 100%; margin: 0; accent-color: var(--accent); }
 .player-list-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+.player-list-actions button[hidden] { display: none; }
 
 /* ---------- player autocomplete ---------- */
 .player-picker-label {
