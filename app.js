@@ -1324,6 +1324,13 @@
       '" title="' + label + '"></span>';
   }
 
+  function profileCurrentRankBadgeHtml(current, extraClass = '', caption = 'Current') {
+    const badge = rankBadgeHtml(current?.rank, extraClass, caption + (current?.inactive ? ' would-be rank' : ' rank'));
+    return current?.inactive
+      ? '<span class="profile-inactive-rank-art">' + badge + inactiveEloHtml(current) + '</span>'
+      : badge;
+  }
+
   function rankEloHtml(elo, rank, rankContext = '', current = null) {
     return elo == null ? '<span class="mut">–</span>' :
       '<span class="rank-elo">' + rankBadgeHtml(rank, '', rankContext) + '<strong>' + num(elo) + '</strong>' +
@@ -3677,15 +3684,15 @@
         const badges = [['Overall', overallData], ['1v1', soloData]].map(([scope, data]) => {
           const current = currentLadder(data).byPlayer.get(uid);
           const peak = profilePeakRank(playerRankAt(data, uid)?.peak, current);
-          return [['Current ' + scope, current?.rank, current?.inactive], ['Peak ' + scope, peak, false]]
-            .map(([caption, rank, inactive]) => {
+          return [['Current ' + scope, current?.rank, true], ['Peak ' + scope, peak, false]]
+            .map(([caption, rank, isCurrent]) => {
               if (!rank) return '';
-              const art = inactive
-                ? '<span class="rank-badge-profile profile-inactive-rank-art">' + inactiveEloHtml(current) + '</span>'
+              const art = isCurrent
+                ? profileCurrentRankBadgeHtml(current, 'rank-badge-profile', caption)
                 : rankBadgeHtml(rank, 'rank-badge-profile', caption + ' rank');
               return '<span class="player-rank-badge">' + art +
                 '<span class="player-rank-badge-label">' + caption + '</span>' +
-                (inactive ? '<span class="profile-rank-inactive-label">Inactive</span>' : '') + '</span>';
+                (isCurrent && current.inactive ? '<span class="profile-rank-inactive-label">Inactive</span>' : '') + '</span>';
             }).join('');
         }).join('');
         if (badges) {
@@ -3716,8 +3723,9 @@
           rankPanel.innerHTML = '<div class="section-head"><h2>' + (solo ? '1v1 rank' : 'Overall rank') +
             '</h2><div class="section-links"><a href="' + ranksHref(solo) +
             '">Rank tracker →</a></div></div><dl class="player-rank-stats">' +
-            '<div><dt>Current Elo</dt><dd>' + rankEloHtml(summary.current, current?.inactive ? null : current?.rank) +
-            (inactive ? '<span class="profile-rank-inactive-label profile-rank-status">' + inactive + 'Inactive</span>' : '') +
+            '<div><dt>Current Elo</dt><dd><span class="rank-elo">' + profileCurrentRankBadgeHtml(current) +
+            '<strong>' + num(summary.current) + '</strong></span>' +
+            (inactive ? '<span class="profile-rank-inactive-label profile-rank-status">Inactive</span>' : '') +
             '</dd></div>' +
             '<div><dt>' + (solo ? ADJUSTED_PEAK_LABEL : 'Peak Elo') + '</dt><dd>' +
             rankEloHtml(summary.peak, peak, 'Peak rank') +
